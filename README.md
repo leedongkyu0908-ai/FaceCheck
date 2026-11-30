@@ -67,7 +67,25 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-<!-- TODO: 전처리 / 학습 / 평가 / 데모 앱 실행 명령 -->
+### 전처리: 영상 → 얼굴 크롭 프레임
+
+```bash
+# data/raw/<인물ID>/<real|spoof>_....mp4 를 넣은 뒤 (명명 규칙: data/README.md)
+python scripts/extract_faces.py                       # 기본: 초당 2.5장, 크롭 범위 1.0/1.5/2.0, 256px
+python scripts/extract_faces.py --fps 3 --ext png     # 옵션 예시 (python scripts/extract_faces.py -h)
+```
+
+- 얼굴 검출: OpenCV 내장 **YuNet** (모델은 첫 실행 시 `models/`에 자동 다운로드)
+- 출력: `data/crops/s<크롭범위>/<인물ID>/<영상>/f000123.jpg` + 프레임별 메타데이터 `data/crops/index.csv`
+- Real·Spoof 모두 같은 규칙으로 크롭하고, 화면 밖으로 나가는 영역은 검은 여백 대신 박스를 안쪽으로 밀어 넣음 (여백이 지름길 단서가 되지 않도록)
+
+### 테스트
+
+```bash
+pytest
+```
+
+<!-- TODO: 학습 / 평가 / 데모 앱 실행 명령 -->
 
 ## 6. 데모 앱
 
