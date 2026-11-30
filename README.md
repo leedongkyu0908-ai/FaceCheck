@@ -1,0 +1,98 @@
+# FaceCheck — 일반 웹캠 기반 얼굴 위조 탐지
+
+> 노트북 웹캠(RGB) 한 대만으로 **진짜 얼굴(Real)** 과 **사진·화면 속 얼굴(Spoof)** 을 구분하는 딥러닝 이진 분류기와 로컬 데모 앱
+
+<!-- TODO: 데모 GIF / 스크린샷 추가 -->
+
+## 1. 동기
+
+Face ID는 3D 적외선 센서로 위조를 막지만, 대부분의 노트북 웹캠은 RGB 이미지만 제공합니다.
+**"RGB만으로도 사진·화면을 들이대는 위조 시도를 막을 수 있을까?"** 를 직접 수집한 데이터와 체계적인 실험으로 검증합니다.
+
+- 시나리오: 노트북 웹캠 로그인 시 폰/모니터 화면·인쇄 사진을 들이대는 공격을 차단하는 로컬 앱
+- 클래스
+  - **Real**: 웹캠 앞 실제 얼굴
+  - **Spoof**: 폰 화면, 노트북·모니터 화면, 컬러 인쇄 사진, (선택) 폰 영상 재생
+
+## 2. 데이터
+
+| 항목 | 내용 |
+|---|---|
+| 참여자 | 팀원 + 지인 8~10명 이상 (촬영 동의 완료) |
+| 기기 | 노트북 웹캠 위주 + 스마트폰 전면 카메라 일부 |
+| 분량 | 1인당 Real 약 1분 + 위조 종류별 약 30초 영상 → 초당 2~3프레임 추출 |
+| 다양화 | 각도·거리·표정·안경/모자, 조명(형광등/자연광/어두움), 장소 2~3곳, 화면 밝기 |
+
+**지름길(shortcut) 학습 차단**
+- 얼굴 검출 후 Real·Spoof 모두 **동일한 방식으로 크롭** → 화면 테두리 같은 배경 단서 제거
+- Real/Spoof를 **같은 장소·조명에서 번갈아 촬영**
+- **사람 단위 분할**(train/val/test 간 동일 인물 없음), **위조 기기 1종은 테스트 전용**으로 분리해 일반화 검증
+
+> ⚠️ 얼굴 데이터는 개인정보이므로 GitHub에 올리지 않습니다 (`data/`는 `.gitignore`). 데이터 배치 방법은 [data/README.md](data/README.md) 참고.
+
+## 3. 실험 설계
+
+| 구분 | 내용 |
+|---|---|
+| 기준 모델 | 직접 설계한 CNN |
+| 비교 모델 | 사전학습 ResNet18, MobileNetV3 (전이학습 vs 파인튜닝 범위) |
+| 변인 | 입력 해상도, 얼굴 크롭 범위, 데이터 증강 (blur/압축이 모아레·질감 단서를 지우는지) |
+| 평가 | Accuracy, F1, ROC-AUC + 미학습 인물 / 미학습 위조 기기 일반화 성능 |
+| 해석 | Grad-CAM으로 화면 테두리가 아닌 얼굴 질감을 보는지 확인 |
+| 외부 비교 | 공개 모델(CelebA-Spoof 학습)을 우리 데이터에 적용 → 성능 저하 확인 |
+
+모든 실험의 설정과 결과는 [experiments/](experiments/)에 기록합니다.
+
+<!-- TODO: 결과 표 / 그래프 -->
+
+## 4. 폴더 구조
+
+```
+FaceCheck/
+├─ app/            # 데모 앱 (웹캠 → 얼굴 크롭 → 추론 → 판정)
+├─ data/           # 원본 영상·크롭 이미지 (git 제외)
+├─ docs/           # 개발 일지(devlog), 발표 자료
+├─ experiments/    # 실험별 config + 결과 기록
+├─ notebooks/      # 탐색·시각화용 노트북
+├─ scripts/        # 데이터 전처리 등 단발성 스크립트
+└─ src/facecheck/  # 공용 코드 (데이터셋, 모델, 학습, 평가)
+```
+
+## 5. 설치 및 실행
+
+```bash
+# Python 3.10+ 권장
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+<!-- TODO: 전처리 / 학습 / 평가 / 데모 앱 실행 명령 -->
+
+## 6. 데모 앱
+
+- OpenCV 웹캠 입력 → 얼굴 검출·크롭 → 모델 추론 → 최근 N프레임 평균으로 판정 안정화
+- 화면에 Real/Spoof 판정, 확률, Grad-CAM 오버레이 표시
+- 서버 없이 로컬 CPU에서 실시간 동작 (MobileNetV3 우선)
+
+## 7. 협업 방식
+
+- 작업마다 **이슈 → 브랜치 → PR → 머지** 흐름을 따릅니다. `main` 직접 커밋 금지.
+- 브랜치: `feat/12-face-crop`, `exp/15-resnet-finetune`, `docs/20-readme` 처럼 `종류/이슈번호-설명`
+- 커밋: [Conventional Commits](https://www.conventionalcommits.org/ko/) 형식의 한국어 메시지 (예: `feat: 영상에서 얼굴 크롭 후 프레임 추출 스크립트 추가`)
+- 라벨: `data` / `model` / `experiment` / `app` / `docs` / `chore`
+- 진행 기록: [docs/devlog.md](docs/devlog.md)
+
+## 8. 일정
+
+| 날짜 | 마일스톤 |
+|---|---|
+| 12/7 | 중간발표 |
+| 12/14 | 최종발표 · 즉석 촬영 영상 데모 |
+
+## 9. 팀원
+
+| 이름 | GitHub | 역할 |
+|---|---|---|
+| 이동규 | [@leedongkyu0908-ai](https://github.com/leedongkyu0908-ai) | TODO |
+| 김민수 | [@MindoolGi](https://github.com/MindoolGi) | TODO |
