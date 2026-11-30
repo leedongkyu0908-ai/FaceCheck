@@ -5,3 +5,4 @@
 | 날짜 | 작업 내용 | 담당자 | PR |
 |---|---|---|---|
 | 2026-11-30 | 저장소 초기 세팅 (폴더 구조, README 초안, 이슈·PR 템플릿, 라벨·마일스톤) | 이동규 | [#2](https://github.com/leedongkyu0908-ai/FaceCheck/pull/2) |
+| 2026-11-30 | 데모 UI를 Streamlit으로 확정 (영상 업로드 / 실시간 웹캠 탭 구성) | 이동규 | [#5](https://github.com/leedongkyu0908-ai/FaceCheck/pull/5) |

@@ -11,5 +11,5 @@ pyyaml
 # 시각화 / 해석
 matplotlib
 grad-cam
-# 데모 앱 (Streamlit/Gradio 중 확정 후 정리)
+# 데모 앱 UI
 streamlit
