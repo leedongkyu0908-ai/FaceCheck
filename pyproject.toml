@@ -1,0 +1,10 @@
+[project]
+name = "facecheck"
+version = "0.1.0"
+description = "일반 웹캠 기반 얼굴 위조 탐지 (Real vs Spoof)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+# 설치 없이 src/ 의 facecheck 패키지를 import 하도록
+pythonpath = ["src"]
+testpaths = ["tests"]
