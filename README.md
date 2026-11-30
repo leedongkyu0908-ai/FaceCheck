@@ -71,9 +71,15 @@ pip install -r requirements.txt
 
 ## 6. 데모 앱
 
-- OpenCV 웹캠 입력 → 얼굴 검출·크롭 → 모델 추론 → 최근 N프레임 평균으로 판정 안정화
-- 화면에 Real/Spoof 판정, 확률, Grad-CAM 오버레이 표시
-- 서버 없이 로컬 CPU에서 실시간 동작 (MobileNetV3 우선)
+**Streamlit** 기반 로컬 웹앱 (서버 불필요, `streamlit run`으로 localhost에서 실행)
+
+| 탭 | 용도 | 동작 |
+|---|---|---|
+| 영상 업로드 | 발표 데모 (즉석 촬영 영상) | 영상 업로드 → 프레임별 얼굴 크롭·추론 → 판정·확률 그래프·Grad-CAM 오버레이 → 최종 판정 |
+| 실시간 웹캠 | 라이브 시연 | `cv2.VideoCapture`로 로컬 웹캠 직접 읽기 → `st.empty()` 갱신 → 최근 N프레임 평균으로 판정 안정화 |
+
+- 공통 파이프라인: 얼굴 검출·크롭 → 모델 추론 → Real/Spoof 판정, 확률, Grad-CAM 오버레이 표시
+- 로컬 CPU 실시간 동작 목표 (MobileNetV3 우선)
 
 ## 7. 협업 방식
 
