@@ -94,5 +94,5 @@ pip install -r requirements.txt
 
 | 이름 | GitHub | 역할 |
 |---|---|---|
-| 이름1 | @ID1 | TODO |
-| 이름2 | @ID2 | TODO |
+| TODO | [@leedongkyu0908-ai](https://github.com/leedongkyu0908-ai) | TODO |
+| TODO | [@MindoolGi](https://github.com/MindoolGi) | TODO |
