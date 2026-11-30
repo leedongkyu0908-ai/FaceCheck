@@ -7,3 +7,4 @@
 | 2026-11-30 | 저장소 초기 세팅 (폴더 구조, README 초안, 이슈·PR 템플릿, 라벨·마일스톤) | 이동규 | [#2](https://github.com/leedongkyu0908-ai/FaceCheck/pull/2) |
 | 2026-11-30 | 데모 UI를 Streamlit으로 확정 (영상 업로드 / 실시간 웹캠 탭 구성) | 이동규 | [#5](https://github.com/leedongkyu0908-ai/FaceCheck/pull/5) |
 | 2026-11-30 | 코딩 에이전트용 CLAUDE.md 추가 (협업·코드·데이터·실험 규칙) | 이동규 | [#6](https://github.com/leedongkyu0908-ai/FaceCheck/pull/6) |
+| 2026-11-30 | 영상 → 얼굴 크롭 프레임 추출 스크립트 (YuNet 검출, 크롭 범위 3종 동시 저장, index.csv, 단위 테스트) | 이동규 | [#8](https://github.com/leedongkyu0908-ai/FaceCheck/pull/8) |
