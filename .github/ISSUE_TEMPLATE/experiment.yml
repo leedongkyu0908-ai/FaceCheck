@@ -1,0 +1,33 @@
+name: 실험
+description: 모델 / 학습 방법 비교 실험
+title: "[실험] "
+labels: ["experiment"]
+body:
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: 가설
+      description: "예: blur 증강은 모아레 단서를 지워 Spoof 재현율을 낮출 것이다"
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: 실험 설정
+      description: 비교 대상, 고정 변인, 바꾸는 변인, 데이터 분할 버전, seed
+    validations:
+      required: true
+  - type: textarea
+    id: metrics
+    attributes:
+      label: 평가 지표
+      value: "Accuracy, F1, ROC-AUC, 미학습 인물/기기 F1"
+  - type: textarea
+    id: todo
+    attributes:
+      label: 할 일
+      value: |
+        - [ ] config 작성 (experiments/)
+        - [ ] 학습·평가 실행
+        - [ ] 결과 표·그래프 정리
+        - [ ] Grad-CAM 확인
