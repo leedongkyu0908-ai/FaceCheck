@@ -1,0 +1,35 @@
+# ===== 얼굴 데이터: 개인정보이므로 절대 커밋하지 않음 =====
+data/*
+!data/README.md
+*.mp4
+*.mov
+*.avi
+
+# ===== 학습 산출물 (용량 큼) =====
+*.pt
+*.pth
+*.onnx
+*.ckpt
+checkpoints/
+wandb/
+runs/
+
+# experiments/ 는 config·결과(json/csv/png)만 커밋, 가중치는 제외
+experiments/**/weights/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# ===== IDE / OS =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ===== 비밀정보 =====
+.env
