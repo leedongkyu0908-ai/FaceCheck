@@ -24,7 +24,7 @@ src/facecheck/  # 공용 코드 (데이터셋, 모델, 학습, 평가)
 ## 기술 스택
 
 - Python 3.10+, PyTorch / torchvision
-- 얼굴 검출: MediaPipe (또는 OpenCV)
+- 얼굴 검출: OpenCV 내장 YuNet (`src/facecheck/face.py`, 전처리·데모 앱 공용)
 - 해석: grad-cam
 - 데모 UI: Streamlit (로컬 실행, 웹캠은 `cv2.VideoCapture`로 직접 읽음)
 - 학습: Colab 또는 로컬 / 추론: 로컬 CPU 실시간 목표 (MobileNetV3 우선)
@@ -33,8 +33,9 @@ src/facecheck/  # 공용 코드 (데이터셋, 모델, 학습, 평가)
 
 ```bash
 pip install -r requirements.txt
-# TODO: 전처리 / 학습 / 평가 / 데모 실행 명령이 생기면 여기에 추가
-# 예) streamlit run app/main.py
+python scripts/extract_faces.py   # data/raw 영상 → data/crops 얼굴 크롭 + index.csv
+pytest                            # 단위 테스트
+# TODO: 학습 / 평가 / 데모 실행 명령이 생기면 여기에 추가
 ```
 
 ## 협업 규칙 (반드시 준수)

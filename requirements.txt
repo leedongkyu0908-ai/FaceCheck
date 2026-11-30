@@ -1,9 +1,8 @@
 # 딥러닝
 torch
 torchvision
-# 데이터 처리 / 얼굴 검출
-opencv-python
-mediapipe
+# 데이터 처리 / 얼굴 검출 (OpenCV 내장 YuNet 사용)
+opencv-python>=4.8
 numpy
 pandas
 scikit-learn
@@ -13,3 +12,5 @@ matplotlib
 grad-cam
 # 데모 앱 UI
 streamlit
+# 테스트
+pytest
