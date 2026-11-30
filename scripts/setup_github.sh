@@ -13,7 +13,7 @@ gh label create chore      --color BFBFBF --description "환경·설정·기타"
 
 # --- 마일스톤: 마감일은 해당 날짜 자정 직전(KST) 기준 ---
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-gh api "repos/$repo/milestones" -f title="중간발표" -f due_on="2026-12-07T14:59:59Z" \
+gh api --silent "repos/$repo/milestones" -f title="중간발표" -f due_on="2026-12-07T14:59:59Z" \
   -f description="12/7 중간발표: 데이터 수집 완료, 기준 모델 결과"
-gh api "repos/$repo/milestones" -f title="최종발표" -f due_on="2026-12-14T14:59:59Z" \
+gh api --silent "repos/$repo/milestones" -f title="최종발표" -f due_on="2026-12-14T14:59:59Z" \
   -f description="12/14 최종발표·데모: 비교 실험, 데모 앱, PPT"
