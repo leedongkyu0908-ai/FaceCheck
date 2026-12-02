@@ -3,30 +3,42 @@
 import numpy as np
 import pytest
 
-from facecheck.face import FaceBox, crop_face, square_crop_box
+from facecheck.face import FaceBox, crop_face, face_brightness, square_crop_box
 from facecheck.preprocess import FrameSampler, parse_video_name
 
 
 # ---------- 파일명 파싱 ----------
+# 규칙: real_<세션>[_기타], spoof_<기기>_<세션>[_기타]  (세션: s1, s2 ..., 기타: 촬영자·카메라 코드)
 def test_parse_real():
-    m = parse_video_name("real_lab_fluor")
-    assert (m.label, m.attack, m.place, m.light, m.y) == ("real", "none", "lab", "fluor", 0)
+    m = parse_video_name("real_s1_kqz")
+    assert (m.label, m.attack, m.session, m.extra, m.y) == ("real", "none", "s1", "kqz", 0)
 
 
-def test_parse_spoof_with_extra():
-    m = parse_video_name("Spoof_Phone_home_dark_webcam")
-    assert (m.label, m.attack, m.place, m.light, m.extra, m.y) == (
-        "spoof", "phone", "home", "dark", "webcam", 1)
+def test_parse_spoof():
+    m = parse_video_name("Spoof_Phone_s2_kqz")
+    assert (m.label, m.attack, m.session, m.extra, m.y) == ("spoof", "phone", "s2", "kqz", 1)
 
 
 def test_parse_missing_parts():
     m = parse_video_name("spoof_print")
-    assert (m.attack, m.place, m.light) == ("print", "unknown", "unknown")
+    assert (m.attack, m.session, m.extra) == ("print", "unknown", "")
 
 
 def test_parse_invalid():
     with pytest.raises(ValueError):
         parse_video_name("video_001")
+
+
+# ---------- 얼굴 밝기 (조명 분석용, index.csv) ----------
+def test_face_brightness_uses_face_region_only():
+    img = np.zeros((100, 100, 3), dtype=np.uint8)
+    img[20:60, 30:70] = 200                       # 얼굴 영역만 밝음
+    assert face_brightness(img, FaceBox(30, 20, 40, 40, 0.9)) == pytest.approx(200, abs=1)
+
+
+def test_face_brightness_clips_to_image():
+    img = np.full((50, 50, 3), 80, dtype=np.uint8)
+    assert face_brightness(img, FaceBox(-10, -10, 30, 30, 0.9)) == pytest.approx(80, abs=1)
 
 
 # ---------- 프레임 샘플링 ----------

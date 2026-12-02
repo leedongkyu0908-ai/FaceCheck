@@ -13,9 +13,8 @@ class VideoMeta:
 
     label: str  # "real" 또는 "spoof"
     attack: str  # 위조 기기 (phone/monitor/print/tablet/...), real이면 "none"
-    place: str
-    light: str
-    extra: str  # 규칙 뒤에 붙은 나머지 (예: 카메라 종류), 없으면 ""
+    session: str  # 같은 사람의 몇 번째 촬영인지 (s1, s2 ...)
+    extra: str  # 규칙 뒤에 붙은 나머지 (촬영자·카메라 코드), 없으면 ""
 
     @property
     def y(self) -> int:
@@ -26,8 +25,8 @@ class VideoMeta:
 def parse_video_name(stem: str) -> VideoMeta:
     """파일명(확장자 제외)을 해석한다. data/README.md 의 명명 규칙을 따른다.
 
-    real_<장소>_<조명>[_기타...]
-    spoof_<기기>_<장소>_<조명>[_기타...]
+    real_<세션>[_기타...]
+    spoof_<기기>_<세션>[_기타...]
     빠진 항목은 "unknown". 첫 토큰이 real/spoof가 아니면 ValueError.
     """
     parts = stem.lower().split("_")
@@ -39,9 +38,8 @@ def parse_video_name(stem: str) -> VideoMeta:
         attack = "none"
     else:
         attack = rest.pop(0) if rest else "unknown"
-    place = rest.pop(0) if rest else "unknown"
-    light = rest.pop(0) if rest else "unknown"
-    return VideoMeta(label, attack, place, light, "_".join(rest))
+    session = rest.pop(0) if rest else "unknown"
+    return VideoMeta(label, attack, session, "_".join(rest))
 
 
 class FrameSampler:

@@ -75,6 +75,17 @@ class FaceDetector:
         return sorted(boxes, key=lambda b: b.area, reverse=True)
 
 
+def face_brightness(img_bgr: np.ndarray, face: FaceBox) -> float:
+    """얼굴 박스 안의 평균 밝기(그레이 0~255). 조명 조건을 입력받는 대신 이 값으로 분석한다."""
+    h, w = img_bgr.shape[:2]
+    x0, y0 = max(int(face.x), 0), max(int(face.y), 0)
+    x1, y1 = min(int(face.x + face.w), w), min(int(face.y + face.h), h)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    gray = cv2.cvtColor(img_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    return float(gray.mean())
+
+
 def square_crop_box(face: FaceBox, img_w: int, img_h: int, scale: float) -> tuple[int, int, int, bool]:
     """얼굴 중심 기준 정사각형 크롭 영역 (x0, y0, side, clipped)을 계산한다.
 
