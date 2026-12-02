@@ -1,7 +1,7 @@
-"""📹 데이터 수집 화면.
+"""📹 데이터 수집 화면 (DESIGN.md 5장: 카드 하나에 한 가지 일).
 
-흐름: 촬영자 설정(사이드바, 노트북마다 1번) → 세션 시작(인물·장소·조명·동의)
-     → 촬영 목록을 순서대로 녹화 → 내보내기(zip)
+흐름: (설정 탭에서 촬영자 설정) → 안내 + 세션 시작(인물·장소·조명·동의)
+     → 촬영 목록을 순서대로 녹화 → 카드 아래 '진행자용: 내보내기'
 녹화 중에는 3프레임마다 얼굴을 검출해 박스와 경고를 보여 준다.
 """
 
@@ -13,8 +13,10 @@ from pathlib import Path
 import cv2
 import streamlit as st
 
-# 단독 실행(테스트)에서도 facecheck 패키지를 찾도록 src/ 추가
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+# 단독 실행(테스트)에서도 facecheck 패키지와 app/ui.py를 찾도록 경로 추가
+_APP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_APP.parent / "src"))
+sys.path.insert(0, str(_APP))
 
 from facecheck.collect import (  # noqa: E402
     LIGHTS,
@@ -26,11 +28,9 @@ from facecheck.collect import (  # noqa: E402
     load_settings,
     next_person_id,
     raw_dir,
-    save_settings,
     settings_path,
     summarize_raw,
     update_meta,
-    validate_code,
     validate_person_id,
     validate_slug,
     video_filename,
@@ -44,6 +44,7 @@ from facecheck.recorder import (  # noqa: E402
     record_clip,
     run_countdown,
 )
+from ui import LIGHT_LABELS, render_updated_at  # noqa: E402
 
 CHECKLIST_PATH = REPO_ROOT / "app" / "collect_config.yaml"
 EXPORT_DIR = REPO_ROOT / "exports"
@@ -54,7 +55,6 @@ KIND_LABELS = {
     "real": "Real · 진짜 얼굴", "phone": "폰 화면", "monitor": "노트북·모니터 화면",
     "print": "컬러 인쇄 사진", "tablet": "태블릿 화면", "replay": "폰 영상 재생",
 }
-LIGHT_LABELS = {"fluor": "형광등 (fluor)", "natural": "자연광 (natural)", "dark": "어두움 (dark)"}
 
 
 @st.cache_resource
@@ -63,54 +63,42 @@ def get_detector() -> FaceDetector:
     return FaceDetector()
 
 
-# ====================== 사이드바: 촬영자 설정 ======================
-def settings_sidebar(locked: bool) -> CollectorSettings:
-    s = load_settings(settings_path())
-    with st.sidebar:
-        st.header("촬영자 설정")
-        if not settings_path().exists():
-            st.warning("처음이면 촬영자 코드를 정해 주세요. **팀원과 겹치면 안 됩니다** (예: 동규 a, 민수 b).")
-        with st.form("settings"):
-            code = st.text_input("촬영자 코드 (영문 소문자 1글자)", s.code, key="set_code")
-            cam = st.text_input("카메라 이름 (영문 소문자·숫자)", s.camera_name, key="set_cam",
-                                help="파일명 끝에 붙습니다. 노트북 구분용 (예: dk, ms)")
-            idx = st.number_input("카메라 번호", min_value=0, max_value=9, value=s.camera_index,
-                                  key="set_idx", help="내장 웹캠은 보통 0")
-            if st.form_submit_button("저장", disabled=locked, key="save_settings"):
-                try:
-                    s = CollectorSettings(code=validate_code(code), camera_name=validate_slug(cam),
-                                          camera_index=int(idx), width=s.width, height=s.height)
-                    save_settings(s, settings_path())
-                    # 촬영자 코드가 바뀌면 인물 ID 기본값도 새 코드로 다시 계산되게 입력값을 비운다
-                    st.session_state.pop("person_id", None)
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
-        if locked:
-            st.caption("세션 중에는 설정을 바꿀 수 없습니다.")
-    return s
+def total_minutes(items) -> int:
+    """촬영 목록 전체 소요 시간(분): 녹화 + 카운트다운 + 준비 시간 항목당 20초."""
+    sec = sum(it.seconds + COUNTDOWN_SEC + 20 for it in items if not it.optional)
+    return math.ceil(sec / 60)
 
 
-# ====================== 세션 시작 ======================
-def session_form(s: CollectorSettings) -> None:
+# ====================== 세션 시작 (안내 + 폼) ======================
+def intro_and_form(s: CollectorSettings, has_settings: bool) -> None:
     raw = raw_dir()
-    st.subheader("① 세션 시작")
+    items = load_checklist(CHECKLIST_PATH)
+    st.caption("데이터 수집")
+    st.markdown(f"### 얼굴 위조 탐지 모델을 학습시키기 위한 영상을 모읍니다. 한 사람에 {total_minutes(items)}분쯤 걸립니다.")
+    st.markdown(
+        "- 같은 장소·조명에서 촬영 목록을 위에서부터 찍습니다. 항목마다 **녹화 시작**을 누르면 3초 뒤 기록합니다.\n"
+        "- Real은 정면 → 좌우 → 가까이·멀리 → 표정 순으로 천천히 움직여 주세요.\n"
+        "- 위조용 얼굴 사진은 그 자리에서 폰으로 찍어 띄웁니다. 모니터 위조에는 **다른 노트북이나 모니터**가 필요합니다.\n"
+        "- 잘못 찍은 항목은 목록에서 다시 찍을 수 있습니다.\n"
+        "- 영상은 이 노트북의 `data/` 폴더에만 저장됩니다. 실명은 저장하지 않습니다."
+    )
+    if not has_settings:
+        st.warning("먼저 위쪽 **설정** 탭에서 촬영자 코드를 저장해 주세요. 팀원과 인물 ID가 겹치지 않게 하기 위해서입니다.")
+
     c1, c2, c3 = st.columns(3)
     with c1:
         pid = st.text_input("인물 ID", value=next_person_id(raw, s.code), key="person_id",
                             help="자동으로 다음 번호가 들어갑니다. 같은 사람을 다른 장소·조명에서 다시 찍을 때만 수정")
     with c2:
-        places = known_places(raw)
-        choice = st.selectbox("장소", places + [NEW_PLACE], key="place_choice")
+        choice = st.selectbox("장소", known_places(raw) + [NEW_PLACE], key="place_choice")
         new_place = ""
         if choice == NEW_PLACE:
-            new_place = st.text_input("새 장소 이름 (영문 소문자·숫자, 예: lab, home, cafe)", key="new_place")
+            new_place = st.text_input("새 장소 이름 (영문 소문자·숫자)", key="new_place", placeholder="예: lab, home, cafe")
     with c3:
-        light = st.selectbox("조명", LIGHTS, format_func=LIGHT_LABELS.get, key="light")
-    consent = st.checkbox("촬영 대상자에게 **촬영 동의**를 받았습니다 (수업 프로젝트 학습·평가·발표 용도)",
-                          key="consent")
-    st.caption("실명은 저장하지 않습니다. 인물 ID와 실명의 대응은 저장소 밖에서 따로 관리하세요.")
-    if st.button("세션 시작", key="start_session", type="primary", disabled=not consent):
+        light = st.selectbox("조명", LIGHTS, format_func=lambda x: f"{LIGHT_LABELS[x]} ({x})", key="light")
+    consent = st.checkbox("촬영 대상자에게 **촬영 동의**를 받았습니다 (수업 프로젝트 학습·평가·발표 용도)", key="consent")
+
+    if st.button("수집 시작", key="start_session", type="primary", disabled=not (consent and has_settings)):
         try:
             pid = validate_person_id(pid)
             if pid[0] != s.code:
@@ -127,14 +115,14 @@ def session_form(s: CollectorSettings) -> None:
 
 def end_session() -> None:
     """세션 종료: 다음 사람을 위해 입력값을 비운다."""
-    for k in ["session", "person_id", "consent", "last_result", "new_place"]:
+    for k in ["session", "person_id", "consent", "last_result", "new_place", "current_kind"]:
         st.session_state.pop(k, None)
 
 
 # ====================== 녹화 ======================
 def draw_faces(frame, faces):
     """얼굴 박스 그리기: 1개면 초록, 아니면 빨강."""
-    color = (0, 200, 0) if len(faces) == 1 else (0, 0, 255)
+    color = (72, 161, 36) if len(faces) == 1 else (40, 30, 218)  # BGR: Carbon green / red
     out = frame.copy()
     for f in faces:
         cv2.rectangle(out, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)), color, 3)
@@ -143,14 +131,14 @@ def draw_faces(frame, faces):
 
 def face_message(n: int) -> str:
     if n == 1:
-        return "✅ 얼굴 1개"
+        return "얼굴 1개"
     if n == 0:
         return "⚠️ 얼굴이 보이지 않습니다 — 화면 가운데로"
     return "⚠️ 얼굴이 2개 이상 — 든 사람 얼굴이 화면에 보이지 않게"
 
 
 def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None:
-    """항목 하나 녹화: 카메라 열기 → 카운트다운(fps 측정) → 녹화 → 결과 저장."""
+    """항목 하나 녹화: 검출기 준비 → 카메라 열기 → 카운트다운(fps 측정) → 녹화 → 결과 저장."""
     dest = raw_dir() / sess["person_id"] / video_filename(item.kind, sess["place"], sess["light"], s.camera_name)
     # 검출기를 카메라보다 먼저 준비한다 (첫 실행 때 모델 다운로드가 실패해도 카메라를 잡지 않게)
     try:
@@ -166,8 +154,8 @@ def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None
         return
 
     def on_countdown(frame, remain):
-        preview.image(frame, channels="BGR", width=640)
-        status.info(f"⏱️ {math.ceil(remain)}초 후 녹화 시작 — {KIND_LABELS.get(item.kind, item.kind)}  \n"
+        preview.image(frame, channels="BGR", use_container_width=True)
+        status.info(f"{math.ceil(remain)}초 후 녹화 시작 — {KIND_LABELS.get(item.kind, item.kind)}  \n"
                     "녹화 중 다른 버튼을 누르면 녹화가 취소됩니다.")
 
     def on_frame(frame, i):
@@ -175,8 +163,8 @@ def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None
             return
         faces = det.detect(frame)
         stats.add(len(faces))
-        preview.image(draw_faces(frame, faces), channels="BGR", width=640)
-        status.warning(f"🔴 녹화 중 {i / fps:.0f} / {item.seconds}초 · {face_message(len(faces))}")
+        preview.image(draw_faces(frame, faces), channels="BGR", use_container_width=True)
+        status.error(f"● 녹화 중 {i / fps:.0f} / {item.seconds}초 · {face_message(len(faces))}")
 
     try:
         fps = run_countdown(src, COUNTDOWN_SEC, on_countdown)
@@ -189,6 +177,7 @@ def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None
     st.session_state["last_result"] = {
         "kind": item.kind, "seconds": r.seconds, "ratio": stats.single_ratio, "retake": stats.needs_retake,
     }
+    st.session_state.pop("current_kind", None)  # 다음 미완료 항목으로 자동 이동
     st.rerun()
 
 
@@ -204,46 +193,76 @@ def show_last_result() -> None:
         st.success(msg)
 
 
-# ====================== 촬영 목록 ======================
+# ====================== 촬영 화면: 목록 / 미리보기 / 다음 촬영 ======================
+def item_note(it) -> str:
+    """오른쪽 참고 상자 문구."""
+    lines = [f"{it.seconds}초 동안 녹화합니다. 버튼을 누르면 3초 카운트다운 뒤 시작합니다."]
+    if it.kind != "real":
+        lines.append("위조물을 든 사람의 얼굴이 화면에 나오지 않게 해 주세요.")
+    if it.test_only:
+        lines.append("테스트 전용 위조입니다. 학습에는 쓰지 않고, 처음 보는 기기에 대한 성능을 잴 때만 씁니다.")
+    return "  \n".join(lines)
+
+
 def checklist_view(s: CollectorSettings) -> None:
     sess = st.session_state["session"]
-    top1, top2 = st.columns([4, 1])
-    top1.subheader(f"② 촬영 목록 — 인물 {sess['person_id']} · {sess['place']} · {LIGHT_LABELS[sess['light']]}")
-    if top2.button("세션 끝내기", key="end_session"):
-        end_session()
-        st.rerun()
-
-    show_optional = st.toggle("선택 항목 보기", key="show_optional")
+    show_optional = st.session_state.get("show_optional", False)
     items = [i for i in load_checklist(CHECKLIST_PATH) if show_optional or not i.optional]
     done = checklist_status(raw_dir(), sess["person_id"], items, sess["place"], sess["light"], s.camera_name)
-    st.progress(sum(done.values()) / len(items), text=f"{sum(done.values())} / {len(items)} 완료")
-    show_last_result()
+    # 현재 항목: 고른 항목이 없으면 아직 안 찍은 첫 항목 (다 찍었으면 첫 항목)
+    if st.session_state.get("current_kind") not in done:
+        st.session_state["current_kind"] = next((i.kind for i in items if not done[i.kind]), items[0].kind)
+    cur = next(i for i in items if i.kind == st.session_state["current_kind"])
 
-    left, right = st.columns([3, 2])
-    with right:
+    left, mid, right = st.columns([1.1, 2, 1.3], gap="large")
+
+    # ---- 왼쪽: 항목 목록 (누르면 선택) ----
+    with left:
+        st.caption(f"데이터 수집 · 인물 {sess['person_id']}")
+        st.caption(f"{sess['place']} · {LIGHT_LABELS[sess['light']]}")
+        for it in items:
+            name = KIND_LABELS.get(it.kind, it.kind)
+            if it.kind == cur.kind:
+                label = f"**▶ {name}**"
+            else:
+                label = f"{'✓' if done[it.kind] else '·'} {name}"
+            if st.button(label, key=f"pick_{it.kind}", type="tertiary"):
+                st.session_state["current_kind"] = it.kind
+                st.rerun()
+        n_done = sum(done.values())
+        st.progress(n_done / len(items), text=f"{n_done} / {len(items)} 완료")
+        st.toggle("선택 항목 보기", key="show_optional")
+        if st.button("세션 끝내기", key="end_session"):
+            end_session()
+            st.rerun()
+
+    # ---- 가운데: 미리보기 ----
+    with mid:
         preview = st.empty()
         status = st.empty()
-        preview.caption("녹화를 시작하면 여기에 웹캠 화면이 나옵니다.")
-    with left:
-        for it in items:
-            c1, c2 = st.columns([4, 1])
-            tags = (" · 🧪 테스트 전용" if it.test_only else "") + (" · 선택" if it.optional else "")
-            c1.markdown(f"{'✅' if done[it.kind] else '⬜'} **{KIND_LABELS.get(it.kind, it.kind)}** "
-                        f"{it.seconds}초{tags}  \n<small>{it.guide}</small>", unsafe_allow_html=True)
-            if done[it.kind]:
-                ok = c2.checkbox("덮어쓰기", key=f"ow_{it.kind}")
-                clicked = c2.button("다시 찍기", key=f"rec_{it.kind}", disabled=not ok)
-            else:
-                clicked = c2.button("녹화 시작", key=f"rec_{it.kind}", type="primary")
-            if clicked:
-                record_item(it, s, sess, preview, status)
+        preview.html('<div class="fc-preview-empty">녹화를 시작하면 여기에 웹캠 화면이 나옵니다</div>')
+        show_last_result()
+
+    # ---- 오른쪽: 다음 촬영 ----
+    with right:
+        st.caption("다시 찍기" if done[cur.kind] else "다음 촬영")
+        st.markdown(f"## {KIND_LABELS.get(cur.kind, cur.kind)}")
+        st.markdown(cur.guide)
+        with st.container(border=True, key="note"):
+            st.markdown(item_note(cur))
+        if done[cur.kind]:
+            clicked = st.button("다시 찍기 (덮어쓰기)", key="record", use_container_width=True)
+        else:
+            clicked = st.button("녹화 시작", key="record", type="primary", use_container_width=True)
+        if clicked:
+            record_item(cur, s, sess, preview, status)
 
 
-# ====================== 내보내기 ======================
+# ====================== 진행자용: 내보내기 ======================
 def export_view(s: CollectorSettings) -> None:
-    with st.expander("③ 내보내기 (팀원에게 보내기)"):
+    with st.expander("진행자용: 내보내기 (팀원에게 보내기)"):
         summ = summarize_raw(raw_dir())
-        st.write(f"인물 **{summ.n_people}명** · 영상 **{summ.n_videos}개** · 약 **{summ.size_bytes / 1e6:.0f} MB**")
+        st.markdown(f"인물 **{summ.n_people}명** · 영상 **{summ.n_videos}개** · 약 **{summ.size_bytes / 1e6:.0f} MB**")
         if st.button("zip 만들기", key="export"):
             try:
                 path = export_zip(raw_dir(), EXPORT_DIR, s.code, datetime.now())
@@ -256,11 +275,13 @@ def export_view(s: CollectorSettings) -> None:
 
 
 # ====================== 화면 ======================
-st.title("📹 데이터 수집")
-in_session = "session" in st.session_state
-settings = settings_sidebar(locked=in_session)
-if in_session:
-    checklist_view(settings)
-else:
-    session_form(settings)
-export_view(settings)
+has_settings = settings_path().exists()
+settings = load_settings(settings_path())
+with st.container(border=True, key="card"):
+    if "session" in st.session_state:
+        checklist_view(settings)
+    else:
+        intro_and_form(settings, has_settings)
+    st.divider()
+    export_view(settings)
+render_updated_at()
