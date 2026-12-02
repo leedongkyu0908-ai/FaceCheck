@@ -12,8 +12,10 @@ from facecheck.collect import (
     CollectorSettings,
     RawSummary,
     checklist_status,
-    default_collector_code,
-    ensure_settings,
+    COLLECTORS,
+    MAX_PERSON,
+    choose_collector,
+    load_collector,
     export_zip,
     load_checklist,
     load_settings,
@@ -29,80 +31,92 @@ from facecheck.face import REPO_ROOT
 from facecheck.preprocess import parse_video_name
 
 
-# ---------- 촬영자 코드 (노트북 이름으로 자동) ----------
-def test_default_code_is_stable_three_letters():
-    code = default_collector_code("DESKTOP-AB12CD")
-    assert len(code) == 3 and code.isalpha() and code.islower()
-    assert default_collector_code("DESKTOP-AB12CD") == code       # 같은 노트북 → 항상 같은 코드
-    assert default_collector_code("DESKTOP-ZZ99XY") != code       # 이름 앞부분이 같아도 다른 코드
-
-
-def test_ensure_settings_creates_once(tmp_path):
+# ---------- 촬영자 (노트북마다 처음 한 번 선택: a = 이동규, b = 정민수) ----------
+def test_load_collector_missing_or_unknown(tmp_path):
     p = tmp_path / "collector.yaml"
-    s = ensure_settings(p, hostname="LAPTOP-1")
-    assert p.exists() and s.code == default_collector_code("LAPTOP-1")
-    # 이미 있으면 그대로 읽는다 (노트북 이름이 바뀌어도 코드 유지)
-    assert ensure_settings(p, hostname="OTHER").code == s.code
+    assert load_collector(p) is None                      # 아직 고르지 않음
+    save_settings(CollectorSettings(code="jok"), p)       # 예전 자동 코드 → 다시 고르게
+    assert load_collector(p) is None
+
+
+def test_choose_collector_saves(tmp_path):
+    p = tmp_path / "collector.yaml"
+    s = choose_collector(p, "b")
+    assert s.code == "b" and load_collector(p) == s
+    with pytest.raises(ValueError):
+        choose_collector(p, "c")
+
+
+def test_collectors_mapping():
+    assert COLLECTORS == {"a": "이동규", "b": "정민수"} and MAX_PERSON == 100
 
 
 def test_settings_roundtrip(tmp_path):
     p = tmp_path / "collector.yaml"
-    s = CollectorSettings(code="kqz", camera_index=1)
+    s = CollectorSettings(code="a", camera_index=1)
     save_settings(s, p)
     assert load_settings(p) == s
 
 
-# ---------- 인물 ID ----------
+# ---------- 인물 ID: a1 ~ a100, b1 ~ b100 ----------
 def test_next_person_id_empty(tmp_path):
-    assert next_person_id(tmp_path, "kqz") == "kqz01"
+    assert next_person_id(tmp_path, "a") == "a1"
 
 
 def test_next_person_id_ignores_others(tmp_path):
-    # 다른 촬영자 코드, 규칙 밖 폴더는 무시해야 한다
-    for d in ["kqz01", "kqz07", "abc09", "p01", "tmp", "kq01"]:
+    # 다른 촬영자 코드, 규칙 밖 폴더는 무시. 번호는 앞에 0을 붙이지 않는다
+    for d in ["a1", "a7", "b9", "p01", "tmp", "ab3"]:
         (tmp_path / d).mkdir()
-    assert next_person_id(tmp_path, "kqz") == "kqz08"
-    assert next_person_id(tmp_path, "abc") == "abc10"
+    assert next_person_id(tmp_path, "a") == "a8"
+    assert next_person_id(tmp_path, "b") == "b10"
+
+
+def test_next_person_id_limit(tmp_path):
+    (tmp_path / "a99").mkdir()
+    assert next_person_id(tmp_path, "a") == "a100"
+    (tmp_path / "a100").mkdir()
+    with pytest.raises(ValueError, match="100"):
+        next_person_id(tmp_path, "a")
 
 
 def test_validate_person_id():
-    assert validate_person_id(" KQZ03 ") == "kqz03"
-    assert validate_person_id("a03") == "a03"
-    for bad in ["03", "kqz3", "abcd01", "p 01", ""]:
+    assert validate_person_id(" A3 ") == "a3"
+    assert validate_person_id("b100") == "b100"
+    for bad in ["3", "a0", "a101", "a03", "ab1", "c1x", ""]:
         with pytest.raises(ValueError):
             validate_person_id(bad)
 
 
 # ---------- 세션 번호 ----------
 def test_next_session(tmp_path):
-    assert next_session(tmp_path, "kqz01") == "s1"                   # 처음
-    d = tmp_path / "kqz01"
+    assert next_session(tmp_path, "a1") == "s1"                   # 처음
+    d = tmp_path / "a1"
     d.mkdir()
-    (d / "real_s1_kqz.part.mp4").write_bytes(b"x")                  # 미완성만 있으면 s1 그대로
-    assert next_session(tmp_path, "kqz01") == "s1"
-    (d / "real_s1_kqz.mp4").write_bytes(b"x")
-    (d / "spoof_phone_s2_kqz.mp4").write_bytes(b"x")
-    assert next_session(tmp_path, "kqz01") == "s3"
+    (d / "real_s1_a.part.mp4").write_bytes(b"x")                  # 미완성만 있으면 s1 그대로
+    assert next_session(tmp_path, "a1") == "s1"
+    (d / "real_s1_a.mp4").write_bytes(b"x")
+    (d / "spoof_phone_s2_a.mp4").write_bytes(b"x")
+    assert next_session(tmp_path, "a1") == "s3"
 
 
 # ---------- 파일명 ----------
 def test_video_filename_roundtrip():
-    assert video_filename("real", "s1", "kqz") == "real_s1_kqz.mp4"
+    assert video_filename("real", "s1", "a") == "real_s1_a.mp4"
     # 전처리의 파일명 파서로 되읽을 수 있어야 한다
-    m = parse_video_name(Path(video_filename("phone", "s2", "kqz")).stem)
-    assert (m.label, m.attack, m.session, m.extra) == ("spoof", "phone", "s2", "kqz")
+    m = parse_video_name(Path(video_filename("phone", "s2", "a")).stem)
+    assert (m.label, m.attack, m.session, m.extra) == ("spoof", "phone", "s2", "a")
 
 
 # ---------- 촬영 목록 ----------
 def test_checklist_status_per_session(tmp_path):
     items = [ChecklistItem("real", 60, ""), ChecklistItem("phone", 30, "")]
-    d = tmp_path / "kqz01"
+    d = tmp_path / "a1"
     d.mkdir()
-    (d / "real_s1_kqz.mp4").write_bytes(b"x")
-    (d / "spoof_phone_s1_kqz.part.mp4").write_bytes(b"x")  # 미완성 녹화
-    assert checklist_status(tmp_path, "kqz01", items, "s1", "kqz") == {"real": True, "phone": False}
+    (d / "real_s1_a.mp4").write_bytes(b"x")
+    (d / "spoof_phone_s1_a.part.mp4").write_bytes(b"x")  # 미완성 녹화
+    assert checklist_status(tmp_path, "a1", items, "s1", "a") == {"real": True, "phone": False}
     # 같은 사람이라도 세션이 다르면 따로 센다
-    assert checklist_status(tmp_path, "kqz01", items, "s2", "kqz") == {"real": False, "phone": False}
+    assert checklist_status(tmp_path, "a1", items, "s2", "a") == {"real": False, "phone": False}
 
 
 def test_load_checklist_default_file():
@@ -115,12 +129,12 @@ def test_load_checklist_default_file():
 
 # ---------- meta.json ----------
 def test_update_meta_appends_sessions_without_names(tmp_path):
-    s = CollectorSettings(code="kqz")
+    s = CollectorSettings(code="a")
     t = datetime(2026, 12, 3, 15, 30)
-    update_meta(tmp_path, "kqz01", s, "s1", True, t)
-    p = update_meta(tmp_path, "kqz01", s, "s2", True, t)
+    update_meta(tmp_path, "a1", s, "s1", True, t)
+    p = update_meta(tmp_path, "a1", s, "s2", True, t)
     meta = json.loads(p.read_text(encoding="utf-8"))
-    assert meta["person_id"] == "kqz01" and meta["collector"] == "kqz"
+    assert meta["person_id"] == "a1" and meta["collector"] == "a"
     assert [x["session"] for x in meta["sessions"]] == ["s1", "s2"]
     assert all(x["consent"] is True for x in meta["sessions"])
 
@@ -129,8 +143,8 @@ def test_update_meta_appends_sessions_without_names(tmp_path):
 def _make_raw(tmp_path):
     """a01: 완성 영상 2개 + meta.json, a02: 미완성 영상만."""
     raw = tmp_path / "raw"
-    for pid, files in {"a01": ["real_s1_kqz.mp4", "spoof_phone_s1_kqz.mp4", "meta.json"],
-                       "a02": ["real_s1_kqz.part.mp4"]}.items():
+    for pid, files in {"a01": ["real_s1_a.mp4", "spoof_phone_s1_a.mp4", "meta.json"],
+                       "a02": ["real_s1_a.part.mp4"]}.items():
         (raw / pid).mkdir(parents=True)
         for f in files:
             (raw / pid / f).write_bytes(b"0123456789")
@@ -143,13 +157,13 @@ def test_summarize_raw_excludes_part(tmp_path):
 
 def test_export_zip_paths(tmp_path):
     raw = _make_raw(tmp_path)
-    z = export_zip(raw, tmp_path / "exports", "kqz", datetime(2026, 12, 3, 15, 30))
-    assert z.name == "facecheck_raw_kqz_20261203_1530.zip"
+    z = export_zip(raw, tmp_path / "exports", "a", datetime(2026, 12, 3, 15, 30))
+    assert z.name == "facecheck_raw_a_20261203_1530.zip"
     names = sorted(zipfile.ZipFile(z).namelist())
-    assert names == ["raw/a01/meta.json", "raw/a01/real_s1_kqz.mp4", "raw/a01/spoof_phone_s1_kqz.mp4"]
+    assert names == ["raw/a01/meta.json", "raw/a01/real_s1_a.mp4", "raw/a01/spoof_phone_s1_a.mp4"]
 
 
 def test_export_empty_raises(tmp_path):
     (tmp_path / "raw").mkdir()
     with pytest.raises(ValueError):
-        export_zip(tmp_path / "raw", tmp_path / "exports", "kqz", datetime(2026, 12, 3))
+        export_zip(tmp_path / "raw", tmp_path / "exports", "a", datetime(2026, 12, 3))

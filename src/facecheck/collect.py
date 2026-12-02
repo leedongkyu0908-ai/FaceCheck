@@ -1,7 +1,7 @@
 """웹 데이터 수집 앱의 순수 로직.
 
 카메라·Streamlit 없이 테스트할 수 있도록 파일 경로와 이름 규칙만 다룬다.
-- 촬영자 코드: 노트북 이름으로 자동 생성해 collector.yaml에 한 번 저장 (두 노트북 ID 충돌 방지)
+- 촬영자: 노트북마다 처음 한 번 고른다 (a = 이동규 → a1~a100, b = 정민수 → b1~b100). 두 노트북 ID 충돌 방지
 - 인물 ID·세션 번호 자동 부여, 파일명 만들기
 - 촬영 목록(collect_config.yaml) 읽기와 완료 상태
 - 세션 기록(meta.json), 요약·zip 내보내기
@@ -12,10 +12,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import platform
 import re
 import zipfile
 from dataclasses import asdict, dataclass
@@ -29,7 +27,11 @@ from facecheck.preprocess import parse_video_name
 
 PART_SUFFIX = ".part.mp4"  # 녹화 중인 임시 파일 접미사 (완성되면 .mp4로 바뀜)
 
-_PERSON_RE = re.compile(r"^[a-z]{1,3}\d{2,}$")
+# 촬영자 코드 → 이름. 노트북마다 하나를 골라 인물 ID 앞글자로 쓴다.
+COLLECTORS = {"a": "이동규", "b": "정민수"}
+MAX_PERSON = 100  # 노트북마다 a1 ~ a100, b1 ~ b100
+
+_PERSON_RE = re.compile(r"^([a-z])([1-9]\d*)$")  # 앞에 0을 붙이지 않음 (a1, a10, a100)
 
 
 # ---------- 경로 ----------
@@ -52,20 +54,10 @@ def settings_path() -> Path:
 class CollectorSettings:
     """노트북마다 한 번 자동으로 정해지는 설정."""
 
-    code: str = "a"  # 촬영자 코드 (인물 ID 앞글자, 파일명 끝 카메라 표시)
+    code: str = "a"  # 촬영자 코드 (COLLECTORS의 키, 인물 ID 앞글자, 파일명 끝 표시)
     camera_index: int = 0  # cv2.VideoCapture 번호 (화면에서는 바꾸지 않음)
     width: int = 1280
     height: int = 720
-
-
-def default_collector_code(hostname: str) -> str:
-    """노트북 이름의 해시로 영문 소문자 3글자 코드를 만든다.
-
-    'DESKTOP-XXXX'처럼 앞부분이 같은 이름이 많아 앞글자를 쓰지 않고 해시를 쓴다.
-    두 노트북이 겹칠 확률은 1/17576.
-    """
-    digest = hashlib.sha1(hostname.strip().lower().encode("utf-8")).digest()
-    return "".join(chr(ord("a") + b % 26) for b in digest[:3])
 
 
 def load_settings(path: Path) -> CollectorSettings:
@@ -84,37 +76,47 @@ def save_settings(s: CollectorSettings, path: Path) -> None:
     path.write_text(yaml.safe_dump(asdict(s), allow_unicode=True), encoding="utf-8")
 
 
-def ensure_settings(path: Path, hostname: str | None = None) -> CollectorSettings:
-    """설정 파일이 있으면 읽고, 없으면 노트북 이름으로 코드를 만들어 저장한다.
-
-    한 번 저장하면 노트북 이름이 바뀌어도 코드는 그대로 유지된다.
-    """
+def load_collector(path: Path) -> CollectorSettings | None:
+    """이 노트북의 촬영자 설정. 아직 고르지 않았거나 알 수 없는 코드면 None (→ 화면에서 고르게 함)."""
     path = Path(path)
-    if path.exists():
-        return load_settings(path)
-    s = CollectorSettings(code=default_collector_code(hostname or platform.node() or "unknown"))
+    if not path.exists():
+        return None
+    s = load_settings(path)
+    return s if s.code in COLLECTORS else None
+
+
+def choose_collector(path: Path, code: str) -> CollectorSettings:
+    """촬영자를 골라 저장한다 (노트북마다 처음 한 번)."""
+    if code not in COLLECTORS:
+        raise ValueError(f"촬영자 코드는 {', '.join(COLLECTORS)} 중 하나입니다: '{code}'")
+    s = load_settings(path)
+    s.code = code
     save_settings(s, path)
     return s
 
 
 # ---------- 인물 ID / 세션 ----------
 def validate_person_id(text: str) -> str:
-    """인물 ID: 촬영자 코드(영문 소문자 1~3글자) + 두 자리 이상 숫자 (예: kqz03)."""
+    """인물 ID: 촬영자 코드 1글자 + 1~100 (예: a3, b100). 앞에 0을 붙이지 않는다."""
     s = (text or "").strip().lower()
-    if not _PERSON_RE.match(s):
-        raise ValueError(f"인물 ID는 촬영자 코드 + 두 자리 숫자입니다 (예: kqz03): '{text}'")
+    m = _PERSON_RE.match(s)
+    if not m or int(m.group(2)) > MAX_PERSON:
+        raise ValueError(f"인물 ID는 촬영자 코드 + 1~{MAX_PERSON} 번호입니다 (예: a3): '{text}'")
     return s
 
 
 def next_person_id(raw: Path, code: str) -> str:
-    """raw 폴더에서 같은 촬영자 코드의 가장 큰 번호 + 1 (예: kqz07 → kqz08)."""
-    pattern = re.compile(rf"^{re.escape(code)}(\d{{2,}})$")
+    """raw 폴더에서 같은 촬영자 코드의 가장 큰 번호 + 1 (예: a7 → a8). 100을 넘으면 ValueError."""
+    pattern = re.compile(rf"^{re.escape(code)}([1-9]\d*)$")
     nums = [
         int(m.group(1))
         for d in (Path(raw).iterdir() if Path(raw).exists() else [])
         if d.is_dir() and (m := pattern.match(d.name))
     ]
-    return f"{code}{max(nums, default=0) + 1:02d}"
+    n = max(nums, default=0) + 1
+    if n > MAX_PERSON:
+        raise ValueError(f"이 노트북의 인물 ID {code}1~{code}{MAX_PERSON}을 모두 썼습니다")
+    return f"{code}{n}"
 
 
 def _videos(folder: Path) -> list[Path]:
