@@ -126,3 +126,24 @@ def test_export_empty_raises(tmp_path):
     (tmp_path / "raw").mkdir()
     with pytest.raises(ValueError):
         export_zip(tmp_path / "raw", tmp_path / "exports", "a", datetime(2026, 12, 3))
+
+
+# ---------- 화면 보조 (Task 4에서 추가) ----------
+from facecheck.collect import known_places, validate_person_id  # noqa: E402
+
+
+def test_validate_person_id():
+    assert validate_person_id(" A03 ") == "a03"
+    for bad in ["03", "a3", "ab01", "p 01", ""]:
+        with pytest.raises(ValueError):
+            validate_person_id(bad)
+
+
+def test_known_places_from_filenames(tmp_path):
+    for pid, name in [("a01", "real_lab_fluor_dk.mp4"), ("a01", "spoof_phone_home_dark_dk.mp4"),
+                      ("a02", "real_lab_dark_dk.mp4"), ("a02", "clip.mp4"), ("a02", "real_cafe_fluor_dk.part.mp4")]:
+        (tmp_path / pid).mkdir(exist_ok=True)
+        (tmp_path / pid / name).write_bytes(b"x")
+    # 규칙 밖 파일·미완성 녹화는 무시, 정렬된 중복 없는 목록
+    assert known_places(tmp_path) == ["home", "lab"]
+    assert known_places(tmp_path / "없음") == []

@@ -19,6 +19,7 @@ from pathlib import Path
 import yaml
 
 from facecheck.face import REPO_ROOT
+from facecheck.preprocess import parse_video_name
 
 LIGHTS = ("fluor", "natural", "dark")
 PART_SUFFIX = ".part.mp4"  # 녹화 중인 임시 파일 접미사 (완성되면 .mp4로 바뀜)
@@ -87,6 +88,17 @@ def validate_code(text: str) -> str:
     return s
 
 
+_PERSON_RE = re.compile(r"^[a-z]\d{2,}$")
+
+
+def validate_person_id(text: str) -> str:
+    """인물 ID: 촬영자 코드 1글자 + 두 자리 이상 숫자 (예: a03)."""
+    s = (text or "").strip().lower()
+    if not _PERSON_RE.match(s):
+        raise ValueError(f"인물 ID는 촬영자 코드 + 두 자리 숫자입니다 (예: a03): '{text}'")
+    return s
+
+
 # ---------- 인물 ID ----------
 def next_person_id(raw: Path, code: str) -> str:
     """raw 폴더에서 같은 촬영자 코드의 가장 큰 번호 + 1 (예: a07 → a08)."""
@@ -128,6 +140,21 @@ def checklist_status(raw: Path, person_id: str, items: list[ChecklistItem],
     """항목별로 완성된 영상(.mp4, 임시 파일 제외)이 있는지."""
     folder = Path(raw) / person_id
     return {it.kind: (folder / video_filename(it.kind, place, light, camera)).is_file() for it in items}
+
+
+def known_places(raw: Path) -> list[str]:
+    """이미 찍은 영상 파일명에서 장소 이름을 모은다 (화면의 장소 선택 목록용)."""
+    places = set()
+    for p in Path(raw).glob("*/*.mp4") if Path(raw).exists() else []:
+        if p.name.endswith(PART_SUFFIX):
+            continue
+        try:
+            meta = parse_video_name(p.stem)
+        except ValueError:
+            continue  # 규칙 밖 파일
+        if meta.place != "unknown":
+            places.add(meta.place)
+    return sorted(places)
 
 
 # ---------- 세션 기록 ----------
