@@ -2,6 +2,7 @@
 # kind: real 또는 위조 기기 이름 (파일명에 그대로 들어감)
 # seconds: 녹화 길이(초) / guide: 화면에 보이는 안내 문구
 # test_only: 테스트 전용 위조(학습에 쓰지 않음) / optional: 선택 항목(기본 숨김)
+# 모니터·태블릿은 2026-12-02에 뺌 (화면 계열은 폰, 다른 계열은 인쇄 사진으로 충분)
 items:
   - kind: real
     seconds: 60
@@ -9,16 +10,9 @@ items:
   - kind: phone
     seconds: 30
     guide: "폰에 본인 얼굴 사진을 띄워 웹캠에 비추기. 밝기와 각도를 바꿔가며. 든 사람 얼굴은 화면 밖으로"
-  - kind: monitor
-    seconds: 30
-    guide: "노트북이나 모니터 화면에 본인 사진을 띄워 비추기"
   - kind: print
     seconds: 30
     guide: "컬러 인쇄한 얼굴 사진을 들고 비추기. 기울이거나 살짝 구부려 보기"
-  - kind: tablet
-    seconds: 30
-    guide: "태블릿 화면에 본인 사진 띄우기 (테스트 전용, 학습에 쓰지 않음)"
-    test_only: true
   - kind: replay
     seconds: 30
     guide: "폰으로 본인 얼굴 영상을 재생해 비추기 (선택)"

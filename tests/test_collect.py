@@ -121,9 +121,8 @@ def test_checklist_status_per_session(tmp_path):
 
 def test_load_checklist_default_file():
     items = load_checklist(REPO_ROOT / "app" / "collect_config.yaml")
-    assert [(i.kind, i.seconds) for i in items] == [
-        ("real", 60), ("phone", 30), ("monitor", 30), ("print", 30), ("tablet", 30), ("replay", 30)]
-    assert next(i for i in items if i.kind == "tablet").test_only
+    # 모니터·태블릿은 뺌 (2026-12-02): 화면 계열은 폰, 다른 계열은 인쇄 사진으로 충분
+    assert [(i.kind, i.seconds) for i in items] == [("real", 60), ("phone", 30), ("print", 30), ("replay", 30)]
     assert next(i for i in items if i.kind == "replay").optional
 
 
