@@ -1,15 +1,21 @@
 """웹 데이터 수집 앱의 순수 로직.
 
 카메라·Streamlit 없이 테스트할 수 있도록 파일 경로와 이름 규칙만 다룬다.
-- 촬영자 설정(collector.yaml), 인물 ID 자동 부여, 파일명 만들기
+- 촬영자 코드: 노트북 이름으로 자동 생성해 collector.yaml에 한 번 저장 (두 노트북 ID 충돌 방지)
+- 인물 ID·세션 번호 자동 부여, 파일명 만들기
 - 촬영 목록(collect_config.yaml) 읽기와 완료 상태
-- 세션 기록(meta.json)
+- 세션 기록(meta.json), 요약·zip 내보내기
+
+파일명 규칙: raw/<인물ID>/real_<세션>_<코드>.mp4, spoof_<기기>_<세션>_<코드>.mp4
+(장소·조명은 입력받지 않는다. 조명은 전처리에서 얼굴 밝기로 자동 기록)
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import platform
 import re
 import zipfile
 from dataclasses import asdict, dataclass
@@ -21,11 +27,9 @@ import yaml
 from facecheck.face import REPO_ROOT
 from facecheck.preprocess import parse_video_name
 
-LIGHTS = ("fluor", "natural", "dark")
 PART_SUFFIX = ".part.mp4"  # 녹화 중인 임시 파일 접미사 (완성되면 .mp4로 바뀜)
 
-_SLUG_RE = re.compile(r"^[a-z0-9]+$")
-_CODE_RE = re.compile(r"^[a-z]$")
+_PERSON_RE = re.compile(r"^[a-z]{1,3}\d{2,}$")
 
 
 # ---------- 경로 ----------
@@ -46,17 +50,26 @@ def settings_path() -> Path:
 # ---------- 촬영자 설정 ----------
 @dataclass
 class CollectorSettings:
-    """노트북마다 한 번 정하는 촬영자 설정."""
+    """노트북마다 한 번 자동으로 정해지는 설정."""
 
-    code: str = "a"  # 촬영자 코드 (인물 ID 앞글자, 두 노트북이 서로 달라야 함)
-    camera_name: str = "cam"  # 파일명 끝에 붙는 카메라 이름
-    camera_index: int = 0  # cv2.VideoCapture 번호
+    code: str = "a"  # 촬영자 코드 (인물 ID 앞글자, 파일명 끝 카메라 표시)
+    camera_index: int = 0  # cv2.VideoCapture 번호 (화면에서는 바꾸지 않음)
     width: int = 1280
     height: int = 720
 
 
+def default_collector_code(hostname: str) -> str:
+    """노트북 이름의 해시로 영문 소문자 3글자 코드를 만든다.
+
+    'DESKTOP-XXXX'처럼 앞부분이 같은 이름이 많아 앞글자를 쓰지 않고 해시를 쓴다.
+    두 노트북이 겹칠 확률은 1/17576.
+    """
+    digest = hashlib.sha1(hostname.strip().lower().encode("utf-8")).digest()
+    return "".join(chr(ord("a") + b % 26) for b in digest[:3])
+
+
 def load_settings(path: Path) -> CollectorSettings:
-    """설정 파일을 읽는다. 없으면 기본값."""
+    """설정 파일을 읽는다. 없으면 기본값 (알 수 없는 키는 무시)."""
     path = Path(path)
     if not path.exists():
         return CollectorSettings()
@@ -71,37 +84,30 @@ def save_settings(s: CollectorSettings, path: Path) -> None:
     path.write_text(yaml.safe_dump(asdict(s), allow_unicode=True), encoding="utf-8")
 
 
-# ---------- 입력 검증 ----------
-def validate_slug(text: str) -> str:
-    """장소·카메라 이름: 앞뒤 공백 제거·소문자화 후 영문 소문자·숫자만 허용."""
-    s = (text or "").strip().lower()
-    if not _SLUG_RE.match(s):
-        raise ValueError(f"영문 소문자와 숫자만 쓸 수 있습니다: '{text}'")
+def ensure_settings(path: Path, hostname: str | None = None) -> CollectorSettings:
+    """설정 파일이 있으면 읽고, 없으면 노트북 이름으로 코드를 만들어 저장한다.
+
+    한 번 저장하면 노트북 이름이 바뀌어도 코드는 그대로 유지된다.
+    """
+    path = Path(path)
+    if path.exists():
+        return load_settings(path)
+    s = CollectorSettings(code=default_collector_code(hostname or platform.node() or "unknown"))
+    save_settings(s, path)
     return s
 
 
-def validate_code(text: str) -> str:
-    """촬영자 코드: 영문 소문자 한 글자."""
-    s = (text or "").strip().lower()
-    if not _CODE_RE.match(s):
-        raise ValueError(f"촬영자 코드는 영문 소문자 한 글자입니다: '{text}'")
-    return s
-
-
-_PERSON_RE = re.compile(r"^[a-z]\d{2,}$")
-
-
+# ---------- 인물 ID / 세션 ----------
 def validate_person_id(text: str) -> str:
-    """인물 ID: 촬영자 코드 1글자 + 두 자리 이상 숫자 (예: a03)."""
+    """인물 ID: 촬영자 코드(영문 소문자 1~3글자) + 두 자리 이상 숫자 (예: kqz03)."""
     s = (text or "").strip().lower()
     if not _PERSON_RE.match(s):
-        raise ValueError(f"인물 ID는 촬영자 코드 + 두 자리 숫자입니다 (예: a03): '{text}'")
+        raise ValueError(f"인물 ID는 촬영자 코드 + 두 자리 숫자입니다 (예: kqz03): '{text}'")
     return s
 
 
-# ---------- 인물 ID ----------
 def next_person_id(raw: Path, code: str) -> str:
-    """raw 폴더에서 같은 촬영자 코드의 가장 큰 번호 + 1 (예: a07 → a08)."""
+    """raw 폴더에서 같은 촬영자 코드의 가장 큰 번호 + 1 (예: kqz07 → kqz08)."""
     pattern = re.compile(rf"^{re.escape(code)}(\d{{2,}})$")
     nums = [
         int(m.group(1))
@@ -111,12 +117,31 @@ def next_person_id(raw: Path, code: str) -> str:
     return f"{code}{max(nums, default=0) + 1:02d}"
 
 
+def _videos(folder: Path) -> list[Path]:
+    """완성된 녹화 영상 목록 (임시 파일 제외)."""
+    return [p for p in folder.glob("*.mp4") if p.is_file() and not p.name.endswith(PART_SUFFIX)] \
+        if folder.exists() else []
+
+
+def next_session(raw: Path, person_id: str) -> str:
+    """같은 사람의 다음 세션 번호. 완성 영상이 있는 가장 큰 세션 + 1 (없으면 s1)."""
+    nums = []
+    for p in _videos(Path(raw) / person_id):
+        try:
+            sess = parse_video_name(p.stem).session
+        except ValueError:
+            continue
+        if re.fullmatch(r"s\d+", sess):
+            nums.append(int(sess[1:]))
+    return f"s{max(nums, default=0) + 1}"
+
+
 # ---------- 파일명 / 촬영 목록 ----------
-def video_filename(kind: str, place: str, light: str, camera: str) -> str:
+def video_filename(kind: str, session: str, camera: str) -> str:
     """data/README.md 규칙의 파일명. kind가 real이 아니면 위조 기기 이름."""
     if kind == "real":
-        return f"real_{place}_{light}_{camera}.mp4"
-    return f"spoof_{kind}_{place}_{light}_{camera}.mp4"
+        return f"real_{session}_{camera}.mp4"
+    return f"spoof_{kind}_{session}_{camera}.mp4"
 
 
 @dataclass
@@ -136,38 +161,23 @@ def load_checklist(path: Path) -> list[ChecklistItem]:
 
 
 def checklist_status(raw: Path, person_id: str, items: list[ChecklistItem],
-                     place: str, light: str, camera: str) -> dict[str, bool]:
-    """항목별로 완성된 영상(.mp4, 임시 파일 제외)이 있는지."""
+                     session: str, camera: str) -> dict[str, bool]:
+    """항목별로 이 세션의 완성된 영상(.mp4, 임시 파일 제외)이 있는지."""
     folder = Path(raw) / person_id
-    return {it.kind: (folder / video_filename(it.kind, place, light, camera)).is_file() for it in items}
-
-
-def known_places(raw: Path) -> list[str]:
-    """이미 찍은 영상 파일명에서 장소 이름을 모은다 (화면의 장소 선택 목록용)."""
-    places = set()
-    for p in Path(raw).glob("*/*.mp4") if Path(raw).exists() else []:
-        if p.name.endswith(PART_SUFFIX):
-            continue
-        try:
-            meta = parse_video_name(p.stem)
-        except ValueError:
-            continue  # 규칙 밖 파일
-        if meta.place != "unknown":
-            places.add(meta.place)
-    return sorted(places)
+    return {it.kind: (folder / video_filename(it.kind, session, camera)).is_file() for it in items}
 
 
 # ---------- 세션 기록 ----------
 def update_meta(raw: Path, person_id: str, settings: CollectorSettings,
-                place: str, light: str, consent: bool, now: datetime) -> Path:
+                session: str, consent: bool, now: datetime) -> Path:
     """raw/<인물ID>/meta.json에 세션을 추가한다. 실명은 저장하지 않는다."""
     folder = Path(raw) / person_id
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "meta.json"
     meta = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"sessions": []}
-    meta.update(person_id=person_id, collector=settings.code, camera=settings.camera_name)
+    meta.update(person_id=person_id, collector=settings.code)
     meta["sessions"].append({
-        "place": place, "light": light, "consent": bool(consent),
+        "session": session, "consent": bool(consent),
         "started_at": now.isoformat(timespec="seconds"),
     })
     path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -184,13 +194,8 @@ class RawSummary:
     size_bytes: int  # 완성 영상 용량 합계
 
 
-def _is_video(p: Path) -> bool:
-    """완성된 녹화 영상인지 (임시 파일 제외)."""
-    return p.is_file() and p.name.endswith(".mp4") and not p.name.endswith(PART_SUFFIX)
-
-
 def summarize_raw(raw: Path) -> RawSummary:
-    videos = [p for p in Path(raw).glob("*/*") if _is_video(p)] if Path(raw).exists() else []
+    videos = [v for d in Path(raw).iterdir() if d.is_dir() for v in _videos(d)] if Path(raw).exists() else []
     return RawSummary(
         n_people=len({p.parent.name for p in videos}),
         n_videos=len(videos),
@@ -210,11 +215,10 @@ def export_zip(raw: Path, out_dir: Path, code: str, now: datetime) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / f"facecheck_raw_{code}_{now:%Y%m%d_%H%M}.zip"
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_STORED) as zf:
-        for p in sorted(raw.glob("*/*")):
-            # 미완성 녹화는 빼고, 영상이 하나도 없는 인물 폴더도 뺀다
-            if not p.is_file() or p.name.endswith(PART_SUFFIX):
+        for d in sorted(p for p in raw.iterdir() if p.is_dir()):
+            if not _videos(d):  # 영상이 하나도 없는 인물 폴더는 뺀다
                 continue
-            if not any(_is_video(v) for v in p.parent.iterdir()):
-                continue
-            zf.write(p, f"raw/{p.parent.name}/{p.name}")
+            for p in sorted(d.iterdir()):
+                if p.is_file() and not p.name.endswith(PART_SUFFIX):  # 미완성 녹화 제외
+                    zf.write(p, f"raw/{d.name}/{p.name}")
     return dest
