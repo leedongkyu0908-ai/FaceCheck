@@ -61,11 +61,13 @@ FaceCheck/
 ## 5. 설치 및 실행
 
 ```bash
-# Python 3.10+ 권장
-python -m venv .venv
+# Python 3.12 (.python-version). uv가 있으면: uv venv --python 3.12 && uv pip install -r requirements.txt
+py -3.12 -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+> 확정된 결정·범위·실험 설계는 [PROJECT_GUIDE.md](PROJECT_GUIDE.md), 작업 규칙은 [CLAUDE.md](CLAUDE.md)를 참고하세요.
 
 ### 전처리: 영상 → 얼굴 크롭 프레임
 
