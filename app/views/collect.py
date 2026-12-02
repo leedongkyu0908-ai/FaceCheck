@@ -1,6 +1,6 @@
 """📹 데이터 수집 화면 (DESIGN.md 5장: 카드 하나에 한 가지 일).
 
-흐름: 안내 + 세션 시작(인물 ID 자동·동의) → 촬영 목록
+흐름: (처음 한 번 촬영자 선택: 이동규 a / 정민수 b) → 안내 + 세션 시작(인물 ID 자동·동의) → 촬영 목록
      → 촬영 목록을 순서대로 녹화 → 카드 아래 '진행자용: 내보내기'
 녹화 중에는 3프레임마다 얼굴을 검출해 박스와 경고를 보여 준다.
 """
@@ -19,9 +19,12 @@ sys.path.insert(0, str(_APP.parent / "src"))
 sys.path.insert(0, str(_APP))
 
 from facecheck.collect import (  # noqa: E402
+    COLLECTORS,
+    MAX_PERSON,
     CollectorSettings,
     checklist_status,
-    ensure_settings,
+    choose_collector,
+    load_collector,
     export_zip,
     load_checklist,
     next_person_id,
@@ -80,16 +83,22 @@ def intro_and_form(s: CollectorSettings) -> None:
         "- 잘못 찍은 항목은 목록에서 다시 찍을 수 있습니다.\n"
         "- 영상은 이 노트북의 `data/` 폴더에만 저장됩니다. 실명은 저장하지 않습니다."
     )
+    try:
+        default_pid = next_person_id(raw, s.code)
+        full = False
+    except ValueError as e:  # a1~a100을 모두 씀
+        st.error(f"{e}. 새 사람을 더 찍으려면 팀원과 번호 범위를 다시 정해 주세요.")
+        default_pid, full = "", True
     c1, _ = st.columns([1, 2])
-    pid = c1.text_input("인물 ID", value=next_person_id(raw, s.code), key="person_id",
+    pid = c1.text_input(f"인물 ID ({s.code}1 ~ {s.code}{MAX_PERSON})", value=default_pid, key="person_id",
                         help="자동으로 다음 번호가 들어갑니다. 같은 사람을 한 번 더 찍을 때만 그 사람의 ID로 바꾸세요 "
                              "(세션 번호가 s2, s3로 자동 증가)")
     consent = st.checkbox("촬영 대상자에게 **촬영 동의**를 받았습니다 (수업 프로젝트 학습·평가·발표 용도)", key="consent")
 
-    if st.button("수집 시작", key="start_session", type="primary", disabled=not consent):
+    if st.button("수집 시작", key="start_session", type="primary", disabled=not consent or full):
         try:
             pid = validate_person_id(pid)
-            if pid.rstrip("0123456789") != s.code:
+            if pid[0] != s.code:
                 raise ValueError(f"인물 ID는 이 노트북의 촬영자 코드 '{s.code}'로 시작해야 합니다 "
                                  f"(다른 노트북과 ID가 겹치지 않도록): '{pid}'")
         except ValueError as e:
@@ -263,7 +272,26 @@ def export_view(s: CollectorSettings) -> None:
 
 
 # ====================== 화면 ======================
-settings = ensure_settings(settings_path())  # 처음 실행이면 노트북 이름으로 촬영자 코드 자동 생성
+def choose_collector_view() -> None:
+    """처음 실행한 노트북: 촬영자를 한 번 고른다 (인물 ID 앞글자가 됨)."""
+    st.caption("처음 설정")
+    st.markdown("### 이 노트북으로 촬영하는 사람을 골라 주세요.")
+    st.markdown("두 노트북의 인물 ID가 겹치지 않도록 앞글자를 나눕니다. 한 번 고르면 다시 묻지 않습니다.")
+    cols = st.columns(len(COLLECTORS))
+    for col, (code, name) in zip(cols, COLLECTORS.items()):
+        if col.button(f"{name} — {code}1 ~ {code}{MAX_PERSON}", key=f"choose_{code}",
+                      type="primary", use_container_width=True):
+            choose_collector(settings_path(), code)
+            st.session_state.pop("person_id", None)
+            st.rerun()
+    st.caption("잘못 골랐다면 data/collector.yaml 파일을 지우고 앱을 다시 여세요.")
+
+
+settings = load_collector(settings_path())  # 아직 고르지 않았으면 None
+if settings is None:
+    with st.container(border=True, key="card"):
+        choose_collector_view()
+    st.stop()
 with st.container(border=True, key="card"):
     if "session" in st.session_state:
         checklist_view(settings)

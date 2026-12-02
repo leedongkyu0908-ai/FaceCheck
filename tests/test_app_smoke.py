@@ -4,7 +4,7 @@ import sys
 
 from streamlit.testing.v1 import AppTest
 
-from facecheck.collect import CollectorSettings, RawSummary, default_collector_code, save_settings
+from facecheck.collect import CollectorSettings, RawSummary, load_collector, save_settings
 from facecheck.face import REPO_ROOT
 
 APP = REPO_ROOT / "app"
@@ -13,9 +13,9 @@ from ui import status_chips  # noqa: E402
 
 
 def _collect(tmp_path, monkeypatch, session=None):
-    """데이터 폴더를 격리하고 촬영자 코드를 kqz로 고정한 뒤 수집 화면을 띄운다."""
+    """데이터 폴더를 격리하고 촬영자를 a(이동규)로 정한 뒤 수집 화면을 띄운다."""
     monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
-    save_settings(CollectorSettings(code="kqz"), tmp_path / "collector.yaml")
+    save_settings(CollectorSettings(code="a"), tmp_path / "collector.yaml")
     at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30)
     if session:
         at.session_state["session"] = session
@@ -32,19 +32,27 @@ def _start_session(at):
 def test_collect_page_renders(tmp_path, monkeypatch):
     at = _collect(tmp_path, monkeypatch)
     assert not at.exception
-    assert at.text_input(key="person_id").value == "kqz01"
+    assert at.text_input(key="person_id").value == "a1"
     assert not at.selectbox  # 장소·조명 입력 없음
 
 
-def test_settings_created_automatically(tmp_path, monkeypatch):
-    # 설정 파일이 없으면 노트북 이름으로 촬영자 코드를 만들어 저장하고 바로 시작할 수 있다
-    import platform
-
+def test_first_run_asks_collector(tmp_path, monkeypatch):
+    # 설정 파일이 없으면 촬영자(이동규 a / 정민수 b)를 고르는 화면만 보인다
     monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
     at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30).run()
-    code = default_collector_code(platform.node())
-    assert (tmp_path / "collector.yaml").exists()
-    assert at.text_input(key="person_id").value == f"{code}01"
+    assert not at.exception
+    assert not at.text_input  # 아직 인물 ID 입력 없음
+    at.button(key="choose_b").click().run()
+    assert load_collector(tmp_path / "collector.yaml").code == "b"
+    assert at.text_input(key="person_id").value == "b1"
+
+
+def test_person_id_limit_blocks_start(tmp_path, monkeypatch):
+    (tmp_path / "raw" / "a100").mkdir(parents=True)
+    at = _collect(tmp_path, monkeypatch)
+    assert not at.exception
+    assert any("100" in e.value for e in at.error)
+    assert at.button(key="start_session").disabled
 
 
 def test_session_start_requires_consent(tmp_path, monkeypatch):
@@ -52,26 +60,26 @@ def test_session_start_requires_consent(tmp_path, monkeypatch):
     assert at.button(key="start_session").disabled  # 동의 전에는 시작 불가
     _start_session(at)
     assert not at.exception
-    assert at.session_state["session"] == {"person_id": "kqz01", "session": "s1"}
-    assert (tmp_path / "raw" / "kqz01" / "meta.json").exists()
+    assert at.session_state["session"] == {"person_id": "a1", "session": "s1"}
+    assert (tmp_path / "raw" / "a1" / "meta.json").exists()
 
 
 def test_session_rejects_other_collector_prefix(tmp_path, monkeypatch):
     at = _collect(tmp_path, monkeypatch)
-    at.text_input(key="person_id").set_value("abc03")
+    at.text_input(key="person_id").set_value("b3")
     _start_session(at)
     assert "session" not in at.session_state
     assert at.error and "촬영자 코드" in at.error[0].value
 
 
 def test_same_person_again_gets_next_session(tmp_path, monkeypatch):
-    d = tmp_path / "raw" / "kqz01"
+    d = tmp_path / "raw" / "a1"
     d.mkdir(parents=True)
-    (d / "real_s1_kqz.mp4").write_bytes(b"x")
+    (d / "real_s1_a.mp4").write_bytes(b"x")
     at = _collect(tmp_path, monkeypatch)
-    at.text_input(key="person_id").set_value("kqz01")  # 같은 사람을 한 번 더 촬영
+    at.text_input(key="person_id").set_value("a1")  # 같은 사람을 한 번 더 촬영
     _start_session(at)
-    assert at.session_state["session"] == {"person_id": "kqz01", "session": "s2"}
+    assert at.session_state["session"] == {"person_id": "a1", "session": "s2"}
 
 
 def test_detector_failure_shows_error_without_opening_camera(tmp_path, monkeypatch):
@@ -95,10 +103,10 @@ def test_detector_failure_shows_error_without_opening_camera(tmp_path, monkeypat
 
 # ---------- 촬영 화면 (3단: 목록 / 미리보기 / 다음 촬영) ----------
 def _with_real_done(tmp_path):
-    d = tmp_path / "raw" / "kqz01"
+    d = tmp_path / "raw" / "a1"
     d.mkdir(parents=True)
-    (d / "real_s1_kqz.mp4").write_bytes(b"x")
-    return {"person_id": "kqz01", "session": "s1"}
+    (d / "real_s1_a.mp4").write_bytes(b"x")
+    return {"person_id": "a1", "session": "s1"}
 
 
 def test_current_item_is_first_not_done(tmp_path, monkeypatch):
@@ -122,14 +130,18 @@ def test_demo_page_renders():
 
 # ---------- 상태 칩 ----------
 def test_status_chips_idle():
-    chips = status_chips(CollectorSettings(code="kqz"), None, RawSummary(0, 0, 0))
-    assert chips == [("ok", "노트북 kqz"), ("muted", "저장 0명 · 영상 0개")]
+    chips = status_chips(CollectorSettings(code="a"), None, RawSummary(0, 0, 0))
+    assert chips == [("ok", "촬영자 이동규 · a"), ("muted", "저장 0명 · 영상 0개")]
+
+
+def test_status_chips_not_chosen():
+    assert status_chips(None, None, RawSummary(0, 0, 0))[0] == ("warn", "촬영자 선택 필요")
 
 
 def test_status_chips_in_session():
-    sess = {"person_id": "kqz03", "session": "s1"}
-    chips = status_chips(CollectorSettings(code="kqz"), sess, RawSummary(2, 9, 1))
-    assert chips == [("ok", "노트북 kqz"), ("info", "촬영 중 kqz03 · s1"), ("muted", "저장 2명 · 영상 9개")]
+    sess = {"person_id": "b3", "session": "s1"}
+    chips = status_chips(CollectorSettings(code="b"), sess, RawSummary(2, 9, 1))
+    assert chips == [("ok", "촬영자 정민수 · b"), ("info", "촬영 중 b3 · s1"), ("muted", "저장 2명 · 영상 9개")]
 
 
 # ---------- 메인 (localhost 강제, 상단 탭) ----------
