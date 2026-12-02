@@ -93,3 +93,36 @@ def test_update_meta_appends_sessions_without_names(tmp_path):
     assert meta["person_id"] == "a01" and meta["collector"] == "a" and meta["camera"] == "dk"
     assert [(x["place"], x["light"]) for x in meta["sessions"]] == [("lab", "fluor"), ("home", "dark")]
     assert all(x["consent"] is True for x in meta["sessions"])
+
+
+# ---------- 내보내기 ----------
+from facecheck.collect import RawSummary, export_zip, summarize_raw  # noqa: E402
+
+
+def _make_raw(tmp_path):
+    """a01: 완성 영상 2개 + meta.json, a02: 미완성 영상만."""
+    raw = tmp_path / "raw"
+    for pid, files in {"a01": ["real_lab_fluor_dk.mp4", "spoof_phone_lab_fluor_dk.mp4", "meta.json"],
+                       "a02": ["real_lab_fluor_dk.part.mp4"]}.items():
+        (raw / pid).mkdir(parents=True)
+        for f in files:
+            (raw / pid / f).write_bytes(b"0123456789")
+    return raw
+
+
+def test_summarize_raw_excludes_part(tmp_path):
+    assert summarize_raw(_make_raw(tmp_path)) == RawSummary(n_people=1, n_videos=2, size_bytes=20)
+
+
+def test_export_zip_paths(tmp_path):
+    raw = _make_raw(tmp_path)
+    z = export_zip(raw, tmp_path / "exports", "a", datetime(2026, 12, 3, 15, 30))
+    assert z.name == "facecheck_raw_a_20261203_1530.zip"
+    names = sorted(zipfile.ZipFile(z).namelist())
+    assert names == ["raw/a01/meta.json", "raw/a01/real_lab_fluor_dk.mp4", "raw/a01/spoof_phone_lab_fluor_dk.mp4"]
+
+
+def test_export_empty_raises(tmp_path):
+    (tmp_path / "raw").mkdir()
+    with pytest.raises(ValueError):
+        export_zip(tmp_path / "raw", tmp_path / "exports", "a", datetime(2026, 12, 3))

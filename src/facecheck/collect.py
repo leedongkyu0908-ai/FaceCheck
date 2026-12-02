@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import zipfile
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -144,3 +145,49 @@ def update_meta(raw: Path, person_id: str, settings: CollectorSettings,
     })
     path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
+
+
+# ---------- 내보내기 ----------
+@dataclass
+class RawSummary:
+    """내보내기 전에 보여 줄 요약."""
+
+    n_people: int  # 완성 영상이 1개 이상 있는 인물 수
+    n_videos: int
+    size_bytes: int  # 완성 영상 용량 합계
+
+
+def _is_video(p: Path) -> bool:
+    """완성된 녹화 영상인지 (임시 파일 제외)."""
+    return p.is_file() and p.name.endswith(".mp4") and not p.name.endswith(PART_SUFFIX)
+
+
+def summarize_raw(raw: Path) -> RawSummary:
+    videos = [p for p in Path(raw).glob("*/*") if _is_video(p)] if Path(raw).exists() else []
+    return RawSummary(
+        n_people=len({p.parent.name for p in videos}),
+        n_videos=len(videos),
+        size_bytes=sum(p.stat().st_size for p in videos),
+    )
+
+
+def export_zip(raw: Path, out_dir: Path, code: str, now: datetime) -> Path:
+    """raw 폴더를 zip 하나로 묶는다. zip 안 경로는 raw/<인물ID>/<파일> → 받는 쪽은 data/에 풀면 된다.
+
+    영상은 이미 압축돼 있어 다시 압축해도 거의 줄지 않으므로 ZIP_STORED(묶기만)를 쓴다.
+    """
+    raw = Path(raw)
+    if summarize_raw(raw).n_videos == 0:
+        raise ValueError("내보낼 영상이 없습니다")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dest = out_dir / f"facecheck_raw_{code}_{now:%Y%m%d_%H%M}.zip"
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_STORED) as zf:
+        for p in sorted(raw.glob("*/*")):
+            # 미완성 녹화는 빼고, 영상이 하나도 없는 인물 폴더도 뺀다
+            if not p.is_file() or p.name.endswith(PART_SUFFIX):
+                continue
+            if not any(_is_video(v) for v in p.parent.iterdir()):
+                continue
+            zf.write(p, f"raw/{p.parent.name}/{p.name}")
+    return dest
