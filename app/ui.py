@@ -11,7 +11,6 @@ import streamlit as st
 from facecheck.collect import CollectorSettings, RawSummary
 
 STYLE_PATH = Path(__file__).with_name("style.css")
-LIGHT_LABELS = {"fluor": "형광등", "natural": "자연광", "dark": "어두움"}
 
 
 def inject_css() -> None:
@@ -19,20 +18,12 @@ def inject_css() -> None:
     st.html(f"<style>{STYLE_PATH.read_text(encoding='utf-8')}</style>")
 
 
-def status_chips(settings: CollectorSettings | None, session: dict | None,
+def status_chips(settings: CollectorSettings, session: dict | None,
                  summary: RawSummary) -> list[tuple[str, str]]:
-    """상단 오른쪽 상태 칩 목록 [(종류, 문구)]. 종류: ok / warn / info / muted.
-
-    settings가 None이면 아직 촬영자 설정을 저장하지 않은 노트북이다.
-    """
-    chips = []
-    if settings is None:
-        chips.append(("warn", "촬영자 설정 필요"))
-    else:
-        chips.append(("ok", f"촬영자 {settings.code} · {settings.camera_name}"))
+    """상단 오른쪽 상태 칩 목록 [(종류, 문구)]. 종류: ok / info / muted."""
+    chips = [("ok", f"노트북 {settings.code}")]
     if session:
-        chips.append(("info", f"세션 {session['person_id']} · {session['place']} · "
-                              f"{LIGHT_LABELS.get(session['light'], session['light'])}"))
+        chips.append(("info", f"촬영 중 {session['person_id']} · {session['session']}"))
     chips.append(("muted", f"저장 {summary.n_people}명 · 영상 {summary.n_videos}개"))
     return chips
 

@@ -89,3 +89,14 @@
   background: rgba(141, 141, 141, 0.1);
   padding: 1rem !important;
 }
+
+/* 한글은 단어 중간에서 줄바꿈하지 않음 ("얼/굴" 방지) */
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stMarkdownContainer"] h4 {
+  word-break: keep-all;   /* Streamlit 기본 break-word를 덮어씀 */
+  overflow-wrap: anywhere; /* 아주 긴 영단어만 예외로 끊음 */
+}

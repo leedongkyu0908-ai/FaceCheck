@@ -1,8 +1,8 @@
 """FaceCheck 로컬 웹앱 진입점.
 
 실행: 저장소 루트에서 streamlit run app/main.py
-- 상단 탭: 데이터 수집 / 데모(준비 중) / 설정
-- 오른쪽 위 상태 칩: 촬영자 설정, 진행 중인 세션, 저장 현황
+- 상단 탭: 데이터 수집 / 데모(준비 중)
+- 오른쪽 위 상태 칩: 노트북 코드, 진행 중인 세션, 저장 현황
 화면 규칙은 DESIGN.md.
 """
 
@@ -16,7 +16,7 @@ _APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(_APP.parent / "src"))
 sys.path.insert(0, str(_APP))
 
-from facecheck.collect import load_settings, raw_dir, settings_path, summarize_raw  # noqa: E402
+from facecheck.collect import ensure_settings, raw_dir, settings_path, summarize_raw  # noqa: E402
 from ui import inject_css, render_status_bar, status_chips  # noqa: E402
 
 st.set_page_config(page_title="FaceCheck", page_icon="🙂", layout="wide")
@@ -34,12 +34,11 @@ page = st.navigation(
     [
         st.Page("views/collect.py", title="데이터 수집", default=True),
         st.Page("views/demo.py", title="데모 (준비 중)"),
-        st.Page("views/settings.py", title="설정"),
     ],
     position="top",
 )
 
-# 상태 칩 (설정 파일이 없으면 '촬영자 설정 필요')
-settings = load_settings(settings_path()) if settings_path().exists() else None
+# 상태 칩 (촬영자 코드는 처음 실행 때 노트북 이름으로 자동 생성)
+settings = ensure_settings(settings_path())
 render_status_bar(status_chips(settings, st.session_state.get("session"), summarize_raw(raw_dir())))
 page.run()
