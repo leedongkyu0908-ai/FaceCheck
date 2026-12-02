@@ -1,0 +1,91 @@
+/* FaceCheck: Streamlit 테마(config.toml)로 안 되는 것만 여기에 둔다. 규칙은 DESIGN.md.
+   선택자는 data-testid / st-key-* 를 쓴다 (클래스 이름은 Streamlit 버전마다 바뀜). */
+
+/* 본문 최대 폭 1056px, 가운데 정렬 */
+[data-testid="stMainBlockContainer"] {
+  max-width: calc(1056px + 6rem);
+  padding-top: 5rem; /* 위쪽 고정 내비게이션(약 60px)에 가리지 않게 */
+}
+
+/* 본문 자간 0.16px, 줄간격 1.5 (Carbon) */
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li {
+  letter-spacing: 0.16px;
+  line-height: 1.5;
+}
+
+/* 카드: 안쪽 여백 32px */
+.st-key-card {
+  padding: 2rem !important;
+}
+
+/* 카드 안 안내 목록 간격 */
+.st-key-card [data-testid="stMarkdownContainer"] li {
+  margin-bottom: 0.5rem;
+}
+
+/* 주요 버튼 높이 48px (터치 기준) */
+.stButton button[kind="primary"],
+[data-testid="stFormSubmitButton"] button {
+  min-height: 48px;
+  padding: 12px 16px;
+}
+
+/* 상단 상태 칩: 오른쪽 정렬, 칩만 알약 모양 (Carbon tag) */
+.fc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.fc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border: 1px solid rgba(141, 141, 141, 0.45);
+  border-radius: 9999px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
+}
+.fc-chip::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8d8d8d;
+}
+.fc-chip--ok::before { background: #24a148; }
+.fc-chip--warn { color: #f1c21b; border-color: rgba(241, 194, 27, 0.6); }
+.fc-chip--warn::before { background: #f1c21b; }
+.fc-chip--info::before { background: #4589ff; }
+
+/* 촬영 화면 가운데: 녹화 전 미리보기 자리 (4:3, 점선 테두리) */
+.fc-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  border: 1px dashed rgba(141, 141, 141, 0.6);
+  background: rgba(141, 141, 141, 0.08);
+  font-size: 14px;
+  letter-spacing: 0.16px;
+  opacity: 0.8;
+}
+
+/* 촬영 화면 왼쪽 목록: 글자형 버튼을 왼쪽 정렬 */
+.st-key-card [class*="st-key-pick_"] button {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 4px 0;
+}
+.st-key-card [class*="st-key-pick_"] {
+  margin-bottom: -0.5rem; /* 목록 줄 간격 8px */
+}
+
+/* 오른쪽 참고 상자: 한 단계 밝은 면 */
+.st-key-note {
+  background: rgba(141, 141, 141, 0.1);
+  padding: 1rem !important;
+}
