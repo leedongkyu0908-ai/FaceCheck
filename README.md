@@ -121,4 +121,4 @@ pytest
 | 이름 | GitHub | 역할 |
 |---|---|---|
 | 이동규 | [@leedongkyu0908-ai](https://github.com/leedongkyu0908-ai) | TODO |
-| 김민수 | [@MindoolGi](https://github.com/MindoolGi) | TODO |
+| 정민수 | [@MindoolGi](https://github.com/MindoolGi) | TODO |

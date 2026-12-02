@@ -276,7 +276,7 @@ streamlit run app/main.py
 ### 역할
 
 - **이동규** (@leedongkyu0908-ai): TODO
-- **김민수** (@MindoolGi): TODO
+- **정민수** (@MindoolGi): TODO
 - **공동:** 데이터 촬영, 실험 해석, 발표
 
 ---

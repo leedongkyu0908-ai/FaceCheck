@@ -3,7 +3,7 @@
 이 저장소에서 작업하는 Claude Code가 매번 따르는 규칙이다. 기능, 범위, 확정된 결정은 [PROJECT_GUIDE.md](PROJECT_GUIDE.md)를 따른다. 구현을 시작하기 전에 PROJECT_GUIDE.md를 먼저 읽는다.
 
 - **FaceCheck**: 노트북 RGB 웹캠만으로 진짜 얼굴(Real)과 사진·화면 속 얼굴(Spoof)을 구분하는 이진 분류기 + Streamlit 로컬 데모 앱
-- 대학 딥러닝 수업 팀 프로젝트 (7조: 이동규 @leedongkyu0908-ai, 김민수 @MindoolGi)
+- 대학 딥러닝 수업 팀 프로젝트 (7조: 이동규 @leedongkyu0908-ai, 정민수 @MindoolGi)
 - 일정: 12/7 중간발표, 12/14 최종발표·데모
 
 ## 개발 환경 버전 (고정)
