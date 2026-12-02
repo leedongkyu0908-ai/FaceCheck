@@ -71,17 +71,19 @@ def settings_sidebar(locked: bool) -> CollectorSettings:
         if not settings_path().exists():
             st.warning("처음이면 촬영자 코드를 정해 주세요. **팀원과 겹치면 안 됩니다** (예: 동규 a, 민수 b).")
         with st.form("settings"):
-            code = st.text_input("촬영자 코드 (영문 소문자 1글자)", s.code)
-            cam = st.text_input("카메라 이름 (영문 소문자·숫자)", s.camera_name,
+            code = st.text_input("촬영자 코드 (영문 소문자 1글자)", s.code, key="set_code")
+            cam = st.text_input("카메라 이름 (영문 소문자·숫자)", s.camera_name, key="set_cam",
                                 help="파일명 끝에 붙습니다. 노트북 구분용 (예: dk, ms)")
             idx = st.number_input("카메라 번호", min_value=0, max_value=9, value=s.camera_index,
-                                  help="내장 웹캠은 보통 0")
-            if st.form_submit_button("저장", disabled=locked):
+                                  key="set_idx", help="내장 웹캠은 보통 0")
+            if st.form_submit_button("저장", disabled=locked, key="save_settings"):
                 try:
                     s = CollectorSettings(code=validate_code(code), camera_name=validate_slug(cam),
                                           camera_index=int(idx), width=s.width, height=s.height)
                     save_settings(s, settings_path())
-                    st.success("저장했습니다.")
+                    # 촬영자 코드가 바뀌면 인물 ID 기본값도 새 코드로 다시 계산되게 입력값을 비운다
+                    st.session_state.pop("person_id", None)
+                    st.rerun()
                 except ValueError as e:
                     st.error(str(e))
         if locked:
@@ -111,6 +113,9 @@ def session_form(s: CollectorSettings) -> None:
     if st.button("세션 시작", key="start_session", type="primary", disabled=not consent):
         try:
             pid = validate_person_id(pid)
+            if pid[0] != s.code:
+                raise ValueError(f"인물 ID는 이 노트북의 촬영자 코드 '{s.code}'로 시작해야 합니다 "
+                                 f"(다른 노트북과 ID가 겹치지 않도록): '{pid}'")
             place = validate_slug(new_place if choice == NEW_PLACE else choice)
         except ValueError as e:
             st.error(str(e))
@@ -147,16 +152,23 @@ def face_message(n: int) -> str:
 def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None:
     """항목 하나 녹화: 카메라 열기 → 카운트다운(fps 측정) → 녹화 → 결과 저장."""
     dest = raw_dir() / sess["person_id"] / video_filename(item.kind, sess["place"], sess["light"], s.camera_name)
+    # 검출기를 카메라보다 먼저 준비한다 (첫 실행 때 모델 다운로드가 실패해도 카메라를 잡지 않게)
+    try:
+        det = get_detector()
+    except Exception as e:
+        st.error(f"얼굴 검출 모델을 준비하지 못했습니다. 첫 녹화 때 인터넷 연결이 필요합니다. ({e})")
+        return
+    stats = FaceStats()
     try:
         src = open_camera(s.camera_index, s.width, s.height)
     except CameraError as e:
         st.error(str(e))
         return
-    det, stats = get_detector(), FaceStats()
 
     def on_countdown(frame, remain):
         preview.image(frame, channels="BGR", width=640)
-        status.info(f"⏱️ {math.ceil(remain)}초 후 녹화 시작 — {KIND_LABELS.get(item.kind, item.kind)}")
+        status.info(f"⏱️ {math.ceil(remain)}초 후 녹화 시작 — {KIND_LABELS.get(item.kind, item.kind)}  \n"
+                    "녹화 중 다른 버튼을 누르면 녹화가 취소됩니다.")
 
     def on_frame(frame, i):
         if i % DETECT_EVERY:

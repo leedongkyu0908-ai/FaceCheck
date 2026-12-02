@@ -74,7 +74,8 @@ def run_countdown(source: FrameSource, seconds: float,
     while (now := clock()) - start < seconds:
         ok, frame = source.read()
         if not ok:
-            raise RecordError("카메라에서 영상을 읽지 못했습니다.")
+            # Windows DSHOW는 다른 앱이 카메라를 잡고 있어도 열리기는 하고 read만 실패하는 경우가 많다
+            raise RecordError("카메라에서 영상을 읽지 못했습니다. 다른 앱(줌·팀즈 등)이 카메라를 쓰는지 확인하세요.")
         n += 1
         if on_frame:
             on_frame(frame, seconds - (now - start))
@@ -131,9 +132,11 @@ def record_clip(source: FrameSource, dest: Path, seconds: float, fps: float,
         if writer is not None:
             writer.release()
         part.unlink(missing_ok=True)
-        if isinstance(e, RecordError):
-            raise
-        raise RecordError(f"녹화 실패: {e}") from e
+        # 일반 오류만 RecordError로 감싼다. Streamlit의 재실행·중지 신호(BaseException)는
+        # 그대로 올려야 사용자가 누른 버튼 동작이 실행된다.
+        if isinstance(e, Exception) and not isinstance(e, RecordError):
+            raise RecordError(f"녹화 실패: {e}") from e
+        raise
 
 
 class FaceStats:

@@ -15,6 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 st.set_page_config(page_title="FaceCheck", page_icon="🙂", layout="wide")
 
+# 카메라·얼굴 데이터를 다루므로 이 노트북(localhost)에서만 열려야 한다.
+# .streamlit/config.toml은 실행 위치 기준으로 읽히므로, 다른 폴더에서 실행하면 네트워크에 열릴 수 있다.
+if st.get_option("server.address") not in ("localhost", "127.0.0.1"):
+    st.error("이 앱은 이 노트북에서만 열려야 합니다(localhost). 저장소 루트 폴더에서 "
+             "`streamlit run app/main.py` 로 실행하거나 `--server.address localhost` 를 붙여 주세요.")
+    st.stop()
+
 pages = [
     st.Page("views/collect.py", title="데이터 수집", icon="📹", default=True),
     st.Page("views/demo.py", title="데모 (준비 중)", icon="🔍"),

@@ -83,3 +83,25 @@ def test_face_stats():
     for n in [1, 1, 1, 0, 2]:
         s.add(n)
     assert s.checked == 5 and s.single_ratio == pytest.approx(0.6) and s.needs_retake
+
+
+# ---------- 최종 리뷰 #2: Streamlit 재실행 신호(BaseException)는 삼키지 않고 그대로 올려야 함 ----------
+class FakeRerun(BaseException):
+    """Streamlit의 RerunException/StopException 흉내 (Exception이 아닌 BaseException)."""
+
+
+def test_record_reraises_control_flow_and_cleans_up(tmp_path):
+    def on_frame(frame, i):
+        if i == 5:
+            raise FakeRerun()
+
+    dest = tmp_path / "real_lab_fluor_dk.mp4"
+    with pytest.raises(FakeRerun):
+        record_clip(FakeSource(), dest, seconds=2, fps=30, on_frame=on_frame, clock=FakeClock())
+    assert not dest.exists() and not (tmp_path / "real_lab_fluor_dk.part.mp4").exists()
+
+
+# ---------- 최종 리뷰 #4: 카메라가 열렸는데 영상이 안 오면(다른 앱 점유) 안내 문구 ----------
+def test_countdown_read_failure_mentions_other_apps():
+    with pytest.raises(RecordError, match="줌·팀즈"):
+        run_countdown(FakeSource(n=0), 3, clock=FakeClock())
