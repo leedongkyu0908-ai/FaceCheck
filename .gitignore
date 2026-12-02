@@ -36,3 +36,6 @@ Thumbs.db
 
 # 얼굴 검출 모델 등 내려받은 모델 파일
 models/
+
+# 수집 앱 내보내기 zip (얼굴 영상 포함)
+exports/
