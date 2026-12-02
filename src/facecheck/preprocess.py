@@ -12,7 +12,7 @@ class VideoMeta:
     """파일명에서 읽어낸 영상 정보."""
 
     label: str  # "real" 또는 "spoof"
-    attack: str  # 위조 기기 (phone/monitor/print/tablet/...), real이면 "none"
+    attack: str  # 위조 종류 (phone/print/replay), real이면 "none"
     session: str  # 같은 사람의 몇 번째 촬영인지 (s1, s2 ...)
     extra: str  # 규칙 뒤에 붙은 나머지 (촬영자·카메라 코드), 없으면 ""
 
