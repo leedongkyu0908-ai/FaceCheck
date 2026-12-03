@@ -5,3 +5,46 @@ address = "localhost"
 
 [browser]
 gatherUsageStats = false
+
+[client]
+# 헤더의 개발자 메뉴(Deploy 등) 숨김. ⋮ → Settings(테마 전환)는 남는다
+toolbarMode = "viewer"
+
+# ---------------- 테마: DESIGN.md (Carbon 원칙, 라이트 White / 다크 Gray 100) ----------------
+# 두 테마 공통: 글꼴, 각진 모서리, 가벼운 제목
+[theme]
+font = "IBM Plex Sans KR:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;600&display=swap"
+baseFontSize = 16
+baseRadius = "none"
+buttonRadius = "none"
+showWidgetBorder = true
+showSidebarBorder = true
+# h1~h6: 42 / 32 / 24 / 20 / 16 / 14px, 큰 제목은 굵기 300
+headingFontSizes = ["2.625rem", "2rem", "1.5rem", "1.25rem", "1rem", "0.875rem"]
+headingFontWeights = [300, 300, 400, 400, 600, 600]
+
+[theme.light]
+primaryColor = "#0f62fe"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f4f4"
+textColor = "#161616"
+borderColor = "#e0e0e0"
+linkColor = "#0f62fe"
+greenColor = "#24a148"
+yellowColor = "#f1c21b"
+redColor = "#da1e28"
+blueColor = "#0f62fe"
+grayColor = "#525252"
+
+[theme.dark]
+primaryColor = "#0f62fe"
+backgroundColor = "#161616"
+secondaryBackgroundColor = "#262626"
+textColor = "#f4f4f4"
+borderColor = "#393939"
+linkColor = "#78a9ff"
+greenColor = "#42be65"
+yellowColor = "#f1c21b"
+redColor = "#fa4d56"
+blueColor = "#78a9ff"
+grayColor = "#c6c6c6"
