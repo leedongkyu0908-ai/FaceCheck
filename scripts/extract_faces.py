@@ -107,7 +107,7 @@ def process_video(video: Path, person_id: str, det: FaceDetector, args: argparse
             "video": video.name, "frame_idx": idx,
             "time_sec": round(idx / fps, 3) if fps > 0 else "",
             "n_faces": len(faces), "score": round(face.score, 4),
-            "brightness": round(face_brightness(frame, face), 1),  # 조명 분석용 얼굴 평균 밝기
+            "brightness": round(face_brightness(frame, face), 1),  # 조명 분석용 (모델 입력 금지: 폰 화면은 스스로 빛나 클래스별 분포가 다름)
             "x": round(face.x), "y0": round(face.y), "w": round(face.w), "h": round(face.h),
             "clipped": int(any_clipped),
         })
