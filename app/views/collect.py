@@ -52,8 +52,7 @@ EXPORT_DIR = REPO_ROOT / "exports"
 COUNTDOWN_SEC = 3
 DETECT_EVERY = 3  # 녹화 중 몇 프레임마다 얼굴 검출·미리보기를 갱신할지
 KIND_LABELS = {
-    "real": "Real · 진짜 얼굴", "phone": "폰 화면", "monitor": "노트북·모니터 화면",
-    "print": "컬러 인쇄 사진", "tablet": "태블릿 화면", "replay": "폰 영상 재생",
+    "real": "Real · 진짜 얼굴", "phone": "폰 화면", "print": "컬러 인쇄 사진", "replay": "폰 영상 재생",
 }
 
 
@@ -77,6 +76,8 @@ def intro_and_form(s: CollectorSettings) -> None:
     st.markdown(f"### 얼굴 위조 탐지 모델을 학습시키기 위한 영상을 모읍니다. 한 사람에 {total_minutes(items)}분쯤 걸립니다.")
     st.markdown(
         "- 한 자리에서 촬영 목록을 위에서부터 이어서 찍습니다. 항목마다 **녹화 시작**을 누르면 3초 뒤 기록합니다.\n"
+        "- **한 사람은 한 노트북에서만** 찍어 주세요. 다시 찍을 때도 같은 노트북에서 그 사람의 ID로 시작하면 세션이 s2로 늘어납니다 "
+        "(두 노트북에서 찍으면 같은 사람이 a3, b2처럼 다른 ID가 되어 학습·테스트에 섞입니다).\n"
         "- 사람마다 장소와 조명(형광등·어두운 곳)을 바꿔 가며 찍어 주세요. 밝기는 자동으로 기록됩니다.\n"
         "- Real은 정면 → 좌우 → 가까이·멀리 순으로 천천히 움직여 주세요.\n"
         "- 위조용 얼굴 사진은 그 자리에서 폰으로 찍어 띄웁니다.\n"
@@ -196,8 +197,6 @@ def item_note(it) -> str:
     lines = [f"{it.seconds}초 동안 녹화합니다. 버튼을 누르면 3초 카운트다운 뒤 시작합니다."]
     if it.kind != "real":
         lines.append("위조물을 든 사람의 얼굴이 화면에 나오지 않게 해 주세요.")
-    if it.test_only:
-        lines.append("테스트 전용 위조입니다. 학습에는 쓰지 않고, 처음 보는 기기에 대한 성능을 잴 때만 씁니다.")
     return "  \n".join(lines)
 
 

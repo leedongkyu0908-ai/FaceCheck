@@ -34,6 +34,8 @@ def test_collect_page_renders(tmp_path, monkeypatch):
     assert not at.exception
     assert at.text_input(key="person_id").value == "a1"
     assert not at.selectbox  # 장소·조명 입력 없음
+    # 리뷰(#15): 같은 사람이 두 노트북에서 다른 ID를 받으면 누수 → 한 노트북에서만 찍도록 안내
+    assert any("한 노트북에서만" in m.value for m in at.markdown)
 
 
 def test_first_run_asks_collector(tmp_path, monkeypatch):
