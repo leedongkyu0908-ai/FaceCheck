@@ -154,7 +154,6 @@ class ChecklistItem:
     seconds: int
     guide: str
     optional: bool = False
-    test_only: bool = False
 
 
 def load_checklist(path: Path) -> list[ChecklistItem]:
