@@ -98,13 +98,31 @@ python scripts/extract_faces.py --fps 3 --ext png     # 옵션 예시 (python sc
 - 출력: `data/crops/s<크롭범위>/<인물ID>/<영상>/f000123.jpg` + 프레임별 메타데이터 `data/crops/index.csv`
 - Real·Spoof 모두 같은 규칙으로 크롭하고, 화면 밖으로 나가는 영역은 검은 여백 대신 박스를 안쪽으로 밀어 넣음 (여백이 지름길 단서가 되지 않도록)
 
+### 학습·평가 (사람 단위 LOPO)
+
+```bash
+# PyTorch는 CPU 휠로 설치 (GPU 없는 노트북 기준, 처음 한 번)
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+python scripts/train.py --config experiments/configs/mobilenet_v3.yaml                       # 전체 학습
+python scripts/train.py --config experiments/configs/cnn_baseline.yaml --epochs 1 --max-folds 1   # 시험 실행 (속도 확인)
+```
+
+- **평가 방식: 한 명씩 빼고(LOPO)** — 사람 수만큼 반복하며, 매번 한 명을 "처음 보는 사람"으로 테스트하고 나머지로 학습
+  - 같은 사람의 여러 ID는 config `merge_people`로 합침 (예: `[[a1, a4], [b1, ..., b8]]`)
+  - 얼굴 2개 프레임(`n_faces > 1`)은 제외, 검증(val)은 학습 인물 각 영상의 뒤 20% (epoch 선택에만 사용)
+- config 4종 (`experiments/configs/`): `cnn_baseline`(자체 CNN), `mobilenet_v3`, `resnet18`, `mobilenet_v3_phone_only`(폰만 학습 → 인쇄 사진은 학습에 없던 공격으로 테스트)
+- 지표: Accuracy, F1, AUC + **APCER**(위조 통과율, 공격 종류별) · **BPCER**(진짜 거부율) · **ACER**(둘의 평균), fold별 값과 평균 ± 표준편차
+- 결과: `experiments/<YYYYMMDD_HHMM>_<config이름>/` — 끝나면 [experiments/README.md](experiments/README.md) 표에 붙일 한 줄을 출력
+- 속도 (Core Ultra 5 125H, CPU): MobileNetV3 224px 약 80초/epoch → 7명 × 10 epoch 약 1시간 반
+
 ### 테스트
 
 ```bash
 pytest
 ```
 
-<!-- TODO: 학습 / 평가 / 데모 앱 실행 명령 -->
+<!-- TODO: 데모 앱 실행 명령 -->
 
 ## 6. 데모 앱
 
