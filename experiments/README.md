@@ -48,3 +48,5 @@ experiments/<YYYYMMDD_HHMM>_<config이름>/
 | 20261204_1649_resnet18 (OOF 기준점) | resnet18 (full) | LOPO 7 fold | 0.256 ± 0.225 | phone 0.330 ± 0.467 / print 0.051 ± 0.069 | 0.137 ± 0.226 | 0.927 ± 0.081 | 데모용 기준점 0.058, MobileNetV3보다 약 3배 느림 |
 | 20261204_2136_cnn_baseline | cnn (full) | LOPO 7 fold | 0.333 ± 0.257 | phone 0.257 ± 0.321 / print 0.430 ± 0.404 | 0.297 ± 0.278 | 0.879 ± 0.165 |  |
 | 20261204_2136_cnn_baseline (OOF 기준점) | cnn (full) | LOPO 7 fold | 0.338 ± 0.259 | phone 0.253 ± 0.320 / print 0.450 ± 0.426 | 0.315 ± 0.298 | 0.879 ± 0.165 | 사전학습 없음, 데모용 기준점 0.485 |
+| 20261205_0132_mobilenet_v3_sizeaug | mobilenet_v3_small (full) | LOPO 7 fold | 0.227 ± 0.186 | phone 0.319 ± 0.348 / print 0.243 ± 0.289 | 0.058 ± 0.097 | 0.947 ± 0.086 | 크기 증강(scale_min 0.4 + 해상도 흔들기), 이슈 #20 |
+| 20261205_0132_mobilenet_v3_sizeaug (OOF 기준점) | mobilenet_v3_small (full) | LOPO 7 fold | 0.175 ± 0.181 | phone 0.197 ± 0.329 / print 0.113 ± 0.175 | 0.116 ± 0.225 | 0.947 ± 0.086 | 데모용 기준점 0.209. 큰 얼굴(≥450px) BPCER 0.36→0.35로 크기 편향은 그대로 |
