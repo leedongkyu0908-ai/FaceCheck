@@ -28,9 +28,21 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def keep_awake() -> None:
+    """학습하는 동안 Windows가 절전 모드로 들어가지 않게 한다 (프로세스가 끝나면 자동 해제).
+
+    덮개를 닫거나 배터리가 부족하면 막지 못하므로 전원 연결·덮개 열기는 필요하다.
+    """
+    if sys.platform == "win32":
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows 콘솔 한글 깨짐 방지
+    keep_awake()
     args = parse_args()
     cfg = load_config(args.config)
     if args.epochs is not None:
