@@ -1,6 +1,168 @@
-"""데모 페이지 자리 (모델이 준비되면 영상 업로드·실시간 웹캠 판정을 붙인다)."""
+"""데모 페이지: 실시간 웹캠 / 영상 업로드로 Real·Spoof를 판정한다.
 
+- 모델: models/demo_mobilenet_v3.pt (scripts/train_final.py 출력). 환경변수 FACECHECK_DEMO_MODEL로 바꿀 수 있다.
+- 입력 처리는 학습과 같다 (facecheck.infer: YuNet → 크롭 → JPEG 95 → 정규화).
+- 판정: 실시간은 최근 10프레임 평균, 영상은 샘플 프레임 전체 평균. 점수 ≥ 기준점이면 SPOOF.
+- 영상·프레임은 저장하지 않는다 (업로드 영상은 임시 파일로 분석 후 바로 삭제).
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import time
+from pathlib import Path
+
+import altair as alt
+import cv2
+import pandas as pd
 import streamlit as st
 
-st.title("🔍 데모")
-st.info("모델이 준비되면 **영상 업로드**와 **실시간 웹캠** 판정(Real 통과 / Spoof 차단, 확률, Grad-CAM)이 여기에 추가됩니다.")
+from facecheck.collect import CollectorSettings, load_collector, settings_path
+from facecheck.face import REPO_ROOT, FaceDetector
+from facecheck.infer import ScoreSmoother, analyze_video, load_demo_model, prepare_crop, verdict
+from facecheck.recorder import CameraError, open_camera
+from ui import bar_html
+
+SMOOTH_N = 10  # 실시간 판정에 쓰는 최근 프레임 수
+VERDICT_TEXT = {"real": "REAL · 통과", "spoof": "SPOOF · 차단"}
+BOX_BGR = {"real": (72, 161, 36), "spoof": (40, 30, 218)}  # Carbon success / error
+
+
+def model_path() -> Path:
+    return Path(os.environ.get("FACECHECK_DEMO_MODEL", REPO_ROOT / "models" / "demo_mobilenet_v3.pt"))
+
+
+@st.cache_resource
+def get_detector() -> FaceDetector:
+    """YuNet 검출기는 한 번만 만든다."""
+    return FaceDetector()
+
+
+@st.cache_resource
+def get_model(path: str, mtime: float):
+    """데모 모델은 한 번만 읽는다 (파일이 바뀌면 mtime이 달라져 다시 읽음)."""
+    return load_demo_model(Path(path))
+
+
+def render_score(slot, p: float | None, threshold: float, note: str) -> None:
+    """판정 글자 + 가로 막대 + 점수 숫자."""
+    with slot.container():
+        if p is None:
+            st.markdown('<p class="fc-verdict fc-verdict--none">얼굴을 찾는 중</p>', unsafe_allow_html=True)
+            st.caption("얼굴이 화면 가운데에 오도록 해 주세요.")
+            return
+        kind = verdict(p, threshold)
+        st.markdown(f'<p class="fc-verdict fc-verdict--{kind}">{VERDICT_TEXT[kind]}</p>', unsafe_allow_html=True)
+        st.markdown(bar_html(p, threshold), unsafe_allow_html=True)
+        st.caption(f"spoof 점수 {p:.3f} · 기준점 {threshold:.3f} · {note}")
+
+
+def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> None:
+    """웹캠을 읽어 프레임마다 판정한다. 토글을 끄면 Streamlit이 다시 실행되며 루프가 끝나고 카메라를 놓는다."""
+    try:
+        det = get_detector()
+    except Exception as e:
+        st.error(f"얼굴 검출 모델을 준비하지 못했습니다. 처음 한 번은 인터넷 연결이 필요합니다. ({e})")
+        return
+    try:
+        src = open_camera(settings.camera_index, settings.width, settings.height)
+    except CameraError as e:
+        st.error(str(e))
+        return
+    smoother = ScoreSmoother(SMOOTH_N)
+    try:
+        while True:
+            ok, frame = src.read()
+            if not ok or frame is None:
+                st.error("카메라에서 화면을 읽지 못했습니다. 다른 앱(줌·팀즈 등)이 카메라를 쓰고 있는지 확인해 주세요.")
+                return
+            faces = det.detect(frame)
+            if faces:
+                p_now = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0])
+                p = smoother.add(p_now)
+                f = faces[0]
+                cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)),
+                              BOX_BGR[verdict(p, model.threshold)], 3)
+                render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균")
+            else:
+                smoother.reset()
+                render_score(score_slot, None, model.threshold, "")
+            frame_slot.image(frame, channels="BGR", use_container_width=True)
+            time.sleep(0.01)  # 화면 갱신이 밀리지 않게 잠깐 양보
+    finally:
+        src.release()
+
+
+def webcam_tab(model) -> None:
+    settings = load_collector(settings_path()) or CollectorSettings()
+    left, right = st.columns([3, 2], gap="large")
+    with right:
+        on = st.toggle("웹캠 켜기", key="webcam_on")
+        score_slot = st.empty()
+        st.caption(f"최근 {SMOOTH_N}프레임 평균으로 판정합니다. 얼굴 하나만 화면에 나오게 해 주세요.")
+    with left:
+        frame_slot = st.empty()
+        if not on:
+            frame_slot.markdown('<div class="fc-preview-empty">웹캠 켜기를 누르면 판정을 시작합니다</div>',
+                                unsafe_allow_html=True)
+    if on:
+        run_webcam(model, settings, frame_slot, score_slot)
+
+
+def upload_tab(model) -> None:
+    up = st.file_uploader("영상 파일 (mp4 · mov · avi · webm)", type=["mp4", "mov", "avi", "webm"], key="upload")
+    if up is None:
+        st.caption("즉석에서 찍은 영상을 올리면 초당 2.5장씩 얼굴을 잘라 판정합니다. 영상은 저장하지 않습니다.")
+        return
+    try:
+        det = get_detector()
+    except Exception as e:
+        st.error(f"얼굴 검출 모델을 준비하지 못했습니다. ({e})")
+        return
+    fd, tmp = tempfile.mkstemp(suffix=Path(up.name).suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(up.getbuffer())
+        with st.spinner("분석 중…"):
+            df = analyze_video(Path(tmp), det, model)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    finally:
+        Path(tmp).unlink(missing_ok=True)  # 업로드 영상은 남기지 않는다
+
+    valid = df.dropna(subset=["p_spoof"])
+    if valid.empty:
+        st.warning(f"얼굴을 찾지 못했습니다 (프레임 {len(df)}장). 얼굴이 잘 보이는 영상인지 확인해 주세요.")
+        return
+    p = float(valid["p_spoof"].mean())
+    left, right = st.columns([3, 2], gap="large")
+    with right:
+        render_score(st.empty(), p, model.threshold, f"얼굴이 잡힌 {len(valid)}/{len(df)}프레임 평균")
+        n_spoof = int((valid["p_spoof"] >= model.threshold).sum())
+        st.caption(f"프레임별: SPOOF {n_spoof} · REAL {len(valid) - n_spoof}")
+    with left:
+        line = alt.Chart(valid).mark_line(point=True).encode(
+            x=alt.X("time_sec:Q", title="시간 (초)"),
+            y=alt.Y("p_spoof:Q", title="spoof 점수", scale=alt.Scale(domain=[0, 1])),
+        )
+        rule = alt.Chart(pd.DataFrame({"y": [model.threshold]})).mark_rule(strokeDash=[4, 4]).encode(y="y:Q")
+        st.altair_chart(line + rule, use_container_width=True)
+        st.caption("점선 = 기준점. 점선보다 위면 SPOOF 쪽입니다.")
+
+
+st.title("데모")
+path = model_path()
+try:
+    model = get_model(str(path), path.stat().st_mtime if path.exists() else 0.0)
+except FileNotFoundError as e:
+    st.error(str(e))
+    st.stop()
+
+st.caption(f"모델 {path.name} · 기준점 {model.threshold:.3f} · 학습 인물 {len(model.people)}명 · 이 노트북에서만 실행")
+tab_cam, tab_up = st.tabs(["실시간 웹캠", "영상 업로드"])
+with tab_cam:
+    webcam_tab(model)
+with tab_up:
+    upload_tab(model)

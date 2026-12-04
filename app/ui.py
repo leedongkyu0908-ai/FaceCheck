@@ -45,3 +45,19 @@ def render_updated_at(now: datetime | None = None) -> None:
     ampm = "오전" if now.hour < 12 else "오후"
     hour = now.hour % 12 or 12
     st.caption(f"마지막 갱신 {ampm} {hour}:{now:%M:%S}")
+
+
+def bar_html(p_spoof: float, threshold: float) -> str:
+    """REAL ◀ ─ 기준점(가운데) ─ ▶ SPOOF 가로 막대. 위치는 infer.bar_position (기준점 양쪽을 각각 늘림)."""
+    from facecheck.infer import bar_position, verdict
+
+    pos = bar_position(p_spoof, threshold) * 100
+    kind = verdict(p_spoof, threshold)
+    return (
+        f'<div class="fc-bar fc-bar--{kind}">'
+        '<div class="fc-bar__labels"><span class="fc-bar__real">REAL</span>'
+        '<span class="fc-bar__mid">기준점</span><span class="fc-bar__spoof">SPOOF</span></div>'
+        '<div class="fc-bar__track"><div class="fc-bar__center"></div>'
+        f'<div class="fc-bar__marker" style="left: {pos:.1f}%"></div></div>'
+        "</div>"
+    )

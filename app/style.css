@@ -100,3 +100,46 @@
   word-break: keep-all;   /* Streamlit 기본 break-word를 덮어씀 */
   overflow-wrap: anywhere; /* 아주 긴 영단어만 예외로 끊음 */
 }
+
+/* 데모: REAL ◀ 기준점(가운데) ▶ SPOOF 가로 막대 (Carbon success/error, 라이트·다크 공통) */
+.fc-bar { margin: 0.5rem 0 0.25rem; }
+.fc-bar__labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  letter-spacing: 0.32px;
+  margin-bottom: 6px;
+}
+.fc-bar__real { color: #24a148; font-weight: 600; }
+.fc-bar__spoof { color: #da1e28; font-weight: 600; }
+.fc-bar__mid { opacity: 0.7; }
+.fc-bar__track {
+  position: relative;
+  height: 24px;
+  background: linear-gradient(to right, rgba(36, 161, 72, 0.35), rgba(36, 161, 72, 0.08) 50%,
+                              rgba(218, 30, 40, 0.08) 50%, rgba(218, 30, 40, 0.35));
+  border: 1px solid rgba(141, 141, 141, 0.4);
+}
+.fc-bar__center {
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  bottom: -4px;
+  border-left: 2px dashed rgba(141, 141, 141, 0.9);
+}
+.fc-bar__marker {
+  position: absolute;
+  top: -6px;
+  width: 6px;
+  height: 34px;
+  margin-left: -3px;
+  transition: left 0.2s ease-out;
+}
+.fc-bar--real .fc-bar__marker { background: #24a148; }
+.fc-bar--spoof .fc-bar__marker { background: #da1e28; }
+
+/* 데모 판정 글자 */
+.fc-verdict { font-size: 2rem; font-weight: 600; line-height: 1.2; margin: 0; }
+.fc-verdict--real { color: #24a148; }
+.fc-verdict--spoof { color: #da1e28; }
+.fc-verdict--none { opacity: 0.6; }
