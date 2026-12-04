@@ -91,3 +91,12 @@ def test_val_tail_per_original_video_after_merge():
 def test_train_attacks_unknown_name():
     with pytest.raises(ValueError, match="phnoe"):
         lopo_folds(prepare_frames(_toy()), train_attacks=["phnoe"])
+
+
+def test_all_data_split_uses_everyone():
+    from facecheck.splits import all_data_split
+    df = prepare_frames(_toy(), merge_people=[["b1", "b2"]])
+    f = all_data_split(df)
+    assert f.name == "final" and len(f.test) == 0
+    assert set(f.train.person) == {"a1", "a2", "b1"}
+    assert len(f.train) + len(f.val) == len(df)

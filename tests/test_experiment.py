@@ -94,3 +94,16 @@ def test_run_experiment_writes_oof_threshold(fake_data, tmp_path):
     res = run_experiment(fake_data, tmp_path / "o4")
     assert "threshold_oof" in res and len(res["threshold_oof"]["folds"]) == 3
     assert 0 < res["threshold_oof"]["global_threshold"] < 1
+
+
+def test_train_final_writes_demo_checkpoint(fake_data, tmp_path):
+    import torch
+    from facecheck.experiment import train_final
+    from facecheck.models import build_model
+    out = tmp_path / "models" / "demo.pt"
+    info = train_final(fake_data, out, threshold=0.123)
+    ckpt = torch.load(out, weights_only=False)
+    assert ckpt["threshold"] == 0.123 and ckpt["input_size"] == 32 and ckpt["crop_scale"] == 1.5
+    assert ckpt["model"]["name"] == "cnn" and ckpt["people"] == ["p1", "p2", "p3"]
+    build_model("cnn", pretrained=False).load_state_dict(ckpt["state_dict"])  # 그대로 불러올 수 있음
+    assert info["best_epoch"] == 1

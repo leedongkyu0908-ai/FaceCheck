@@ -92,3 +92,13 @@ def lopo_folds(df: pd.DataFrame, val_ratio: float = 0.2,
         train, val = _split_val(rest, val_ratio)
         folds.append(Fold(f"fold{k}_{person}", person, train, val, test))
     return folds
+
+
+def all_data_split(df: pd.DataFrame, val_ratio: float = 0.2,
+                   train_attacks: list[str] | None = None) -> Fold:
+    """데모용 최종 모델: 모든 사람으로 학습한다 (test 없음). val은 각 영상 뒤 구간으로 epoch 선택에만 쓴다."""
+    rest = df
+    if train_attacks is not None:
+        rest = df[df["attack"].isin({"none", *train_attacks})]
+    train, val = _split_val(rest, val_ratio)
+    return Fold("final", "", train, val, df.iloc[0:0])

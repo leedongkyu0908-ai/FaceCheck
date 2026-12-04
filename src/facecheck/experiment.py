@@ -24,7 +24,7 @@ from torch.utils.data import DataLoader
 from facecheck.data import FaceCropDataset, build_transforms
 from facecheck.metrics import compute_metrics, summarize
 from facecheck.models import build_model
-from facecheck.splits import Fold, lopo_folds, prepare_frames
+from facecheck.splits import Fold, all_data_split, lopo_folds, prepare_frames
 from facecheck.threshold import oof_rescore
 
 DEFAULTS: dict = {
@@ -221,6 +221,30 @@ def run_experiment(cfg: dict, out_dir: Path, max_folds: int | None = None) -> di
     pred.to_csv(out_dir / "predictions.csv", index=False)
     _plot_curves(histories, out_dir / "curves.png")
     return res
+
+
+def train_final(cfg: dict, out_path: Path, threshold: float) -> dict:
+    """모든 사람 데이터로 데모용 최종 모델을 학습해 체크포인트 하나로 저장한다.
+
+    저장 내용: state_dict, 모델 설정, 입력 크기, 크롭 범위, 기준점(LOPO에서 정한 데모용 값), 학습 인물 ID.
+    threshold는 LOPO 모델들의 점수로 정한 값이라 이 모델에서는 리허설(처음 보는 사람)로 다시 확인해야 한다.
+    """
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.set_num_threads(resolve_threads(cfg["train"]["num_threads"]))
+    device = pick_device()
+    d = cfg["data"]
+    df = prepare_frames(pd.read_csv(d["index"]), d["merge_people"], d["exclude_multi_face"])
+    fold = all_data_split(df, d["val_ratio"], d["train_attacks"])
+    people = sorted(df["person"].unique())
+    print(f"[{cfg['name']} 최종] 기기 {device}, 인물 {len(people)}명, 학습 {len(fold.train)}장, val {len(fold.val)}장",
+          flush=True)
+    state, best_epoch, _ = _train_fold(fold, cfg, device, out_path.parent / f"{out_path.stem}_history")
+    info = {"best_epoch": best_epoch, "people": people, "threshold": float(threshold)}
+    torch.save({"state_dict": state, "model": cfg["model"], "input_size": d["input_size"],
+                "crop_scale": d["crop_scale"], "threshold": float(threshold), "people": people,
+                "best_epoch": best_epoch, "config": cfg}, out_path)
+    return info
 
 
 def _fmt(s: dict | None) -> str:
