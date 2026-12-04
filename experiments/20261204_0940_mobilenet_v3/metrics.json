@@ -1,0 +1,349 @@
+{
+  "folds": [
+    {
+      "name": "fold1_a1",
+      "test_person": "a1",
+      "best_epoch": 9,
+      "metrics": {
+        "n": 600,
+        "accuracy": 0.84,
+        "f1": 0.7073170731707317,
+        "auc": 0.9806481377573286,
+        "bpcer": 0.02756892230576441,
+        "apcer": {
+          "phone": 0.8333333333333334,
+          "print": 0.0
+        },
+        "apcer_max": 0.8333333333333334,
+        "acer": 0.43045112781954886
+      }
+    },
+    {
+      "name": "fold2_a2",
+      "test_person": "a2",
+      "best_epoch": 9,
+      "metrics": {
+        "n": 382,
+        "accuracy": 0.6151832460732984,
+        "f1": 0.40963855421686746,
+        "auc": 0.9772727272727273,
+        "bpcer": 0.0,
+        "apcer": {
+          "phone": 1.0,
+          "print": 0.4631578947368421
+        },
+        "apcer_max": 1.0,
+        "acer": 0.5
+      }
+    },
+    {
+      "name": "fold3_a3",
+      "test_person": "a3",
+      "best_epoch": 7,
+      "metrics": {
+        "n": 387,
+        "accuracy": 0.8552971576227391,
+        "f1": 0.8205128205128205,
+        "auc": 0.9998661383593918,
+        "bpcer": 0.0,
+        "apcer": {
+          "phone": 0.5833333333333334,
+          "print": 0.0
+        },
+        "apcer_max": 0.5833333333333334,
+        "acer": 0.2916666666666667
+      }
+    },
+    {
+      "name": "fold4_a5",
+      "test_person": "a5",
+      "best_epoch": 9,
+      "metrics": {
+        "n": 339,
+        "accuracy": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "bpcer": 0.0,
+        "apcer": {
+          "phone": 0.0
+        },
+        "apcer_max": 0.0,
+        "acer": 0.0
+      }
+    },
+    {
+      "name": "fold5_a6",
+      "test_person": "a6",
+      "best_epoch": 10,
+      "metrics": {
+        "n": 196,
+        "accuracy": 0.9438775510204082,
+        "f1": null,
+        "auc": null,
+        "bpcer": 0.05612244897959184,
+        "apcer": {},
+        "apcer_max": null,
+        "acer": null
+      }
+    },
+    {
+      "name": "fold6_b1",
+      "test_person": "b1",
+      "best_epoch": 9,
+      "metrics": {
+        "n": 2357,
+        "accuracy": 0.6970725498515061,
+        "f1": 0.6537342386032978,
+        "auc": 0.7232464256284967,
+        "bpcer": 0.22603833865814696,
+        "apcer": {
+          "phone": 0.1937984496124031,
+          "print": 0.5619694397283531
+        },
+        "apcer_max": 0.5619694397283531,
+        "acer": 0.39400388919325
+      }
+    },
+    {
+      "name": "fold7_b9",
+      "test_person": "b9",
+      "best_epoch": 4,
+      "metrics": {
+        "n": 322,
+        "accuracy": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "bpcer": 0.0,
+        "apcer": {
+          "phone": 0.0,
+          "print": 0.0
+        },
+        "apcer_max": 0.0,
+        "acer": 0.0
+      }
+    }
+  ],
+  "summary": {
+    "accuracy": {
+      "mean": 0.8502043577954217,
+      "std": 0.13756373850655704,
+      "n": 7
+    },
+    "f1": {
+      "mean": 0.7652004477506197,
+      "std": 0.20636560558926362,
+      "n": 6
+    },
+    "auc": {
+      "mean": 0.946838904836324,
+      "std": 0.10043818174231411,
+      "n": 6
+    },
+    "bpcer": {
+      "mean": 0.044247101420500465,
+      "std": 0.07681002855941861,
+      "n": 7
+    },
+    "apcer_max": {
+      "mean": 0.4964393510658367,
+      "std": 0.3811866772966599,
+      "n": 6
+    },
+    "acer": {
+      "mean": 0.2693536139465776,
+      "std": 0.20012015828350108,
+      "n": 6
+    },
+    "apcer": {
+      "phone": {
+        "mean": 0.435077519379845,
+        "std": 0.3950791849060298,
+        "n": 6
+      },
+      "print": {
+        "mean": 0.20502546689303905,
+        "std": 0.2530405802523064,
+        "n": 5
+      }
+    }
+  },
+  "threshold_oof": {
+    "method": "oof_eer (다른 사람들의 테스트 점수로 정한 EER 기준점)",
+    "global_threshold": 0.12261904776096344,
+    "folds": [
+      {
+        "name": "fold1_a1",
+        "test_person": "a1",
+        "threshold": 0.1460682675242424,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 600,
+          "accuracy": 0.9133333333333333,
+          "f1": 0.8631578947368421,
+          "auc": 0.9806481377573286,
+          "bpcer": 0.03759398496240601,
+          "apcer": {
+            "phone": 0.3627450980392157,
+            "print": 0.0
+          },
+          "apcer_max": 0.3627450980392157,
+          "acer": 0.20016954150081084
+        }
+      },
+      {
+        "name": "fold2_a2",
+        "test_person": "a2",
+        "threshold": 0.1777583807706833,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 382,
+          "accuracy": 0.6858638743455497,
+          "f1": 0.5652173913043478,
+          "auc": 0.9772727272727273,
+          "bpcer": 0.0,
+          "apcer": {
+            "phone": 0.9805825242718447,
+            "print": 0.2
+          },
+          "apcer_max": 0.9805825242718447,
+          "acer": 0.49029126213592233
+        }
+      },
+      {
+        "name": "fold3_a3",
+        "test_person": "a3",
+        "threshold": 0.1269313246011734,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 387,
+          "accuracy": 0.958656330749354,
+          "f1": 0.9545454545454546,
+          "auc": 0.9998661383593918,
+          "bpcer": 0.0,
+          "apcer": {
+            "phone": 0.16666666666666666,
+            "print": 0.0
+          },
+          "apcer_max": 0.16666666666666666,
+          "acer": 0.08333333333333333
+        }
+      },
+      {
+        "name": "fold4_a5",
+        "test_person": "a5",
+        "threshold": 0.12972624599933624,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 339,
+          "accuracy": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "bpcer": 0.0,
+          "apcer": {
+            "phone": 0.0
+          },
+          "apcer_max": 0.0,
+          "acer": 0.0
+        }
+      },
+      {
+        "name": "fold5_a6",
+        "test_person": "a6",
+        "threshold": 0.12935881316661835,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 196,
+          "accuracy": 0.8571428571428571,
+          "f1": null,
+          "auc": null,
+          "bpcer": 0.14285714285714285,
+          "apcer": {},
+          "apcer_max": null,
+          "acer": null
+        }
+      },
+      {
+        "name": "fold6_b1",
+        "test_person": "b1",
+        "threshold": 0.017443100921809673,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 2357,
+          "accuracy": 0.5579126007636827,
+          "f1": 0.6406896551724138,
+          "auc": 0.7232464256284967,
+          "bpcer": 0.6916932907348243,
+          "apcer": {
+            "phone": 0.025193798449612403,
+            "print": 0.2767402376910017
+          },
+          "apcer_max": 0.2767402376910017,
+          "acer": 0.48421676421291304
+        }
+      },
+      {
+        "name": "fold7_b9",
+        "test_person": "b9",
+        "threshold": 0.11871935054659843,
+        "threshold_fallback": false,
+        "metrics": {
+          "n": 322,
+          "accuracy": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "bpcer": 0.0,
+          "apcer": {
+            "phone": 0.0,
+            "print": 0.0
+          },
+          "apcer_max": 0.0,
+          "acer": 0.0
+        }
+      }
+    ],
+    "summary": {
+      "accuracy": {
+        "mean": 0.853272713762111,
+        "std": 0.15723007331437028,
+        "n": 7
+      },
+      "f1": {
+        "mean": 0.8372683992931763,
+        "std": 0.17322541912587847,
+        "n": 6
+      },
+      "auc": {
+        "mean": 0.946838904836324,
+        "std": 0.10043818174231411,
+        "n": 6
+      },
+      "bpcer": {
+        "mean": 0.12459205979348188,
+        "std": 0.23652206477353438,
+        "n": 7
+      },
+      "apcer_max": {
+        "mean": 0.29778908777812146,
+        "std": 0.3330212668873462,
+        "n": 6
+      },
+      "acer": {
+        "mean": 0.2096684835304966,
+        "std": 0.2074039730995528,
+        "n": 6
+      },
+      "apcer": {
+        "phone": {
+          "mean": 0.2558646812378899,
+          "std": 0.3485059032706903,
+          "n": 6
+        },
+        "print": {
+          "mean": 0.09534804753820034,
+          "std": 0.11927188127177131,
+          "n": 5
+        }
+      }
+    }
+  }
+}

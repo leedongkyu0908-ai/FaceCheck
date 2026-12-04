@@ -40,3 +40,11 @@ experiments/<YYYYMMDD_HHMM>_<config이름>/
 
 | 실험 | 모델 | 평가 방식 | ACER | APCER (폰 / 인쇄) | BPCER | AUC | 비고 |
 |---|---|---|---|---|---|---|---|
+| 20261204_0940_mobilenet_v3 | mobilenet_v3_small (full) | LOPO 7 fold | 0.269 ± 0.200 | phone 0.435 ± 0.395 / print 0.205 ± 0.253 | 0.044 ± 0.077 | 0.947 ± 0.100 | 임계값 0.5, AUC 대비 ACER 높음 → 임계값 보정 필요 |
+| 20261204_0940_mobilenet_v3 (OOF 기준점) | mobilenet_v3_small (full) | LOPO 7 fold | 0.210 ± 0.207 | phone 0.256 ± 0.349 / print 0.095 ± 0.119 | 0.125 ± 0.237 | 0.947 ± 0.100 | 다른 사람 점수로 정한 EER 기준점(fold별 0.02~0.18), 데모용 0.123 |
+| 20261204_1537_mobilenet_v3_phone_only | mobilenet_v3_small (full) | LOPO 7 fold | 0.256 ± 0.185 | phone 0.466 ± 0.391 / print 0.431 ± 0.431 | 0.032 ± 0.066 | 0.967 ± 0.044 | 폰만 학습 → 인쇄는 처음 보는 공격 |
+| 20261204_1537_mobilenet_v3_phone_only (OOF 기준점) | mobilenet_v3_small (full) | LOPO 7 fold | 0.247 ± 0.215 | phone 0.337 ± 0.469 / print 0.361 ± 0.441 | 0.134 ± 0.248 | 0.967 ± 0.044 | 폰만 학습, 데모용 기준점 0.104 |
+| 20261204_1649_resnet18 | resnet18 (full) | LOPO 7 fold | 0.243 ± 0.225 | phone 0.363 ± 0.453 / print 0.287 ± 0.362 | 0.028 ± 0.060 | 0.927 ± 0.081 |  |
+| 20261204_1649_resnet18 (OOF 기준점) | resnet18 (full) | LOPO 7 fold | 0.256 ± 0.225 | phone 0.330 ± 0.467 / print 0.051 ± 0.069 | 0.137 ± 0.226 | 0.927 ± 0.081 | 데모용 기준점 0.058, MobileNetV3보다 약 3배 느림 |
+| 20261204_2136_cnn_baseline | cnn (full) | LOPO 7 fold | 0.333 ± 0.257 | phone 0.257 ± 0.321 / print 0.430 ± 0.404 | 0.297 ± 0.278 | 0.879 ± 0.165 |  |
+| 20261204_2136_cnn_baseline (OOF 기준점) | cnn (full) | LOPO 7 fold | 0.338 ± 0.259 | phone 0.253 ± 0.320 / print 0.450 ± 0.426 | 0.315 ± 0.298 | 0.879 ± 0.165 | 사전학습 없음, 데모용 기준점 0.485 |
