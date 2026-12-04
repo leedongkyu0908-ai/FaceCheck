@@ -34,8 +34,10 @@ src/facecheck/  # 공용 코드 (데이터셋, 모델, 학습, 평가)
 ```bash
 pip install -r requirements.txt
 python scripts/extract_faces.py   # data/raw 영상 → data/crops 얼굴 크롭 + index.csv
+python scripts/train.py --config experiments/configs/mobilenet_v3.yaml           # LOPO 학습·평가
+python scripts/train.py --config experiments/configs/mobilenet_v3.yaml --final   # 데모용 최종 모델 (모든 인물)
+streamlit run app/main.py         # 데이터 수집 / 데모 (experiments/*/weights/final.pt 자동 탐색)
 pytest                            # 단위 테스트
-# TODO: 학습 / 평가 / 데모 실행 명령이 생기면 여기에 추가
 ```
 
 ## 협업 규칙 (반드시 준수)

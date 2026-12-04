@@ -15,6 +15,7 @@ python scripts/train.py --config experiments/configs/<이름>.yaml [--epochs N] 
 | `resnet18.yaml` | ResNet18, ImageNet 사전학습 | 비교 모델 |
 | `mobilenet_v3_phone_only.yaml` | MobileNetV3, `train_attacks: [phone]` | 공격 종류 일반화 (인쇄 사진 = 학습에 없던 공격) |
 
+- **데모용 최종 모델**: 같은 config에 `--final`을 붙이면 모든 인물로 학습해 `experiments/<YYYYMMDD_HHMM>_<config이름>_final/`에 `config.yaml`, `final.json`(인물·프레임 수·best epoch), `history.csv`, `curves.png`, `weights/final.pt`를 남깁니다. 테스트 점수는 없으므로 결과 표에는 넣지 않고, 성능은 같은 config의 LOPO 줄로 말합니다. 데모 페이지가 자동으로 찾습니다.
 - 새 실험은 config를 복사해 `name`과 바꿀 값만 고칩니다 (빠진 키는 기본값: `src/facecheck/experiment.py`의 `DEFAULTS`).
 - 파인튜닝 범위: `model.finetune` = `full` / `head` / `last`. 증강: `augment.blur`, `augment.jpeg`. 크롭 범위: `data.crop_scale` (1.0 / 1.5 / 2.0)
 - 테스트 결과를 보고 설정을 고르지 않습니다. epoch 선택은 val 손실로만 합니다.

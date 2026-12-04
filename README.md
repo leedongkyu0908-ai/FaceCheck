@@ -106,6 +106,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 python scripts/train.py --config experiments/configs/mobilenet_v3.yaml                       # 전체 학습
 python scripts/train.py --config experiments/configs/cnn_baseline.yaml --epochs 1 --max-folds 1   # 시험 실행 (속도 확인)
+python scripts/train.py --config experiments/configs/mobilenet_v3.yaml --final               # 데모용 최종 모델 (모든 인물로 학습)
 ```
 
 - **평가 방식: 한 명씩 빼고(LOPO)** — 사람 수만큼 반복하며, 매번 한 명을 "처음 보는 사람"으로 테스트하고 나머지로 학습
@@ -115,6 +116,7 @@ python scripts/train.py --config experiments/configs/cnn_baseline.yaml --epochs 
 - 지표: Accuracy, F1, AUC + **APCER**(위조 통과율, 공격 종류별) · **BPCER**(진짜 거부율) · **ACER**(둘의 평균), fold별 값과 평균 ± 표준편차
 - 결과: `experiments/<YYYYMMDD_HHMM>_<config이름>/` — 끝나면 [experiments/README.md](experiments/README.md) 표에 붙일 한 줄을 출력
 - 속도 (Core Ultra 5 125H, CPU): MobileNetV3 224px 약 80초/epoch → 7명 × 10 epoch 약 1시간 반
+- **데모용 최종 모델 (`--final`)**: LOPO는 fold마다 한 사람을 빼고 학습하므로 데모에는 모든 인물로 한 번 더 학습한 모델을 쓴다. 테스트할 사람이 남지 않아 점수는 없고, 성능은 같은 config의 LOPO 결과로 말한다. 결과: `experiments/<YYYYMMDD_HHMM>_<config이름>_final/weights/final.pt`
 
 ### 테스트
 
@@ -122,19 +124,24 @@ python scripts/train.py --config experiments/configs/cnn_baseline.yaml --epochs 
 pytest
 ```
 
-<!-- TODO: 데모 앱 실행 명령 -->
-
 ## 6. 데모 앱
 
 **Streamlit** 기반 로컬 웹앱 (서버 불필요, `streamlit run`으로 localhost에서 실행)
 
+```bash
+python scripts/train.py --config experiments/configs/mobilenet_v3.yaml --final   # 최종 모델이 없으면 먼저
+streamlit run app/main.py                                                        # 상단 탭 "데모"
+```
+
 | 탭 | 용도 | 동작 |
 |---|---|---|
-| 영상 업로드 | 발표 데모 (즉석 촬영 영상) | 영상 업로드 → 프레임별 얼굴 크롭·추론 → 판정·확률 그래프·Grad-CAM 오버레이 → 최종 판정 |
-| 실시간 웹캠 | 라이브 시연 | `cv2.VideoCapture`로 로컬 웹캠 직접 읽기 → `st.empty()` 갱신 → 최근 N프레임 평균으로 판정 안정화 |
+| 영상 업로드 | 발표 데모 (즉석 촬영 영상) | 초당 2.5장 얼굴 크롭·추론 → 시간별 spoof 확률 그래프, 모델이 본 얼굴 → 얼굴 1개 프레임 평균으로 최종 판정 |
+| 실시간 웹캠 | 라이브 시연 | `cv2.VideoCapture`로 로컬 웹캠 직접 읽기 → 최근 8프레임 평균으로 표시 → 멈추면 그동안의 평균으로 최종 판정 |
 
-- 공통 파이프라인: 얼굴 검출·크롭 → 모델 추론 → Real/Spoof 판정, 확률, Grad-CAM 오버레이 표시
-- 로컬 CPU 실시간 동작 목표 (MobileNetV3 우선)
+- **모델 갱신**: 데모는 `experiments/*/weights/final.pt`를 매번 다시 찾는다. 다시 학습하면 페이지를 새로고침(또는 "목록 새로고침")만 하면 새 모델이 목록 맨 위에 나타난다. 코드 수정 없음
+- 추론 크롭은 전처리와 같은 함수·설정(실험 폴더의 `config.yaml`: `crop_scale`, `crop_size`, `input_size`)을 쓴다 (`src/facecheck/inference.py`)
+- 판정 기준(기본 0.5)은 카드 아래 "진행자용 설정"에서 바꿀 수 있다
+- 로컬 CPU 실시간 동작 목표 (MobileNetV3 우선). Grad-CAM 오버레이는 다음 작업
 
 ## 7. 협업 방식
 
