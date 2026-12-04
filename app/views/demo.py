@@ -107,7 +107,7 @@ def prob_chart(df: pd.DataFrame, threshold: float) -> alt.LayerChart:
     """시간에 따른 spoof 확률 (선 1개 + 판정 기준 점선, 마우스를 올리면 값)."""
     base = alt.Chart(df).encode(
         x=alt.X("time_sec:Q", title="시간 (초)"),
-        y=alt.Y("p_spoof:Q", title="spoof 확률", scale=alt.Scale(domain=[0, 1])),
+        y=alt.Y("p_spoof:Q", title=None, scale=alt.Scale(domain=[0, 1])),  # 세로 한글 제목은 읽기 어려워 위 캡션으로
     )
     line = base.mark_line(strokeWidth=2)
     points = base.mark_circle(size=64, opacity=0).encode(
@@ -134,6 +134,7 @@ def video_tab(clf: SpoofClassifier, threshold: float) -> None:
 
     df = pd.DataFrame([{"time_sec": r.time_sec, "p_spoof": r.p_spoof} for r in rows if r.n_faces == 1])
     if not df.empty:
+        st.caption("시간별 spoof 확률 (점선 = 판정 기준)")
         st.altair_chart(prob_chart(df, threshold), use_container_width=True)
     n_none = sum(r.n_faces == 0 for r in rows)
     n_multi = sum(r.n_faces > 1 for r in rows)
