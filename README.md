@@ -117,13 +117,27 @@ python scripts/train.py --config experiments/configs/cnn_baseline.yaml --epochs 
 - 결과: `experiments/<YYYYMMDD_HHMM>_<config이름>/` — 끝나면 [experiments/README.md](experiments/README.md) 표에 붙일 한 줄을 출력
 - 속도 (Core Ultra 5 125H, CPU): MobileNetV3 224px 약 80초/epoch → 7명 × 10 epoch 약 1시간 반
 
+### 데모 모델 학습 · 데모 실행
+
+```bash
+# 모든 사람 데이터로 데모용 모델 학습 (LOPO 실험의 데모용 기준점을 함께 저장) → models/demo_mobilenet_v3.pt
+python scripts/rescore.py experiments/<LOPO 실험 폴더>          # 기준점 계산 (이미 했으면 생략)
+python scripts/train_final.py --config experiments/configs/mobilenet_v3.yaml --threshold-from experiments/<LOPO 실험 폴더>
+
+streamlit run app/main.py        # 상단 '데모' 탭
+```
+
+- **실시간 웹캠**: '웹캠 켜기' → 얼굴 박스(초록 REAL / 빨강 SPOOF) + 최근 10프레임 평균 판정
+- **영상 업로드**: 즉석 촬영 영상 → 초당 2.5장 판정, 프레임별 점수 그래프, 평균 점수로 최종 판정 (영상은 저장하지 않음)
+- **가로 막대**: 가운데 점선이 기준점. 왼쪽으로 갈수록 REAL, 오른쪽으로 갈수록 SPOOF (기준점 양쪽을 각각 늘려 표시)
+- 입력 처리는 학습과 같음: YuNet 검출 → 크롭 1.5배 256px → JPEG 95 → 224px
+
 ### 테스트
 
 ```bash
 pytest
 ```
 
-<!-- TODO: 데모 앱 실행 명령 -->
 
 ## 6. 데모 앱
 
