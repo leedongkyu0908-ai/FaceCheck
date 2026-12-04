@@ -118,6 +118,8 @@ def process_video(video: Path, person_id: str, det: FaceDetector, args: argparse
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows에서 출력을 파일로 돌릴 때 한글 때문에 죽는 문제 방지
     args = parse_args()
     videos = sorted(v for v in args.raw.glob("*/*") if v.suffix.lower() in VIDEO_EXTS)
     if not videos:
