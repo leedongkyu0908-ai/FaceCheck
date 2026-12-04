@@ -116,8 +116,8 @@
 .fc-bar__track {
   position: relative;
   height: 24px;
-  background: linear-gradient(to right, rgba(36, 161, 72, 0.35), rgba(36, 161, 72, 0.08) 50%,
-                              rgba(218, 30, 40, 0.08) 50%, rgba(218, 30, 40, 0.35));
+  /* DESIGN.md: 그라데이션 금지 → 왼쪽 절반 초록, 오른쪽 절반 빨강 단색 면 */
+  background: linear-gradient(to right, rgba(36, 161, 72, 0.2) 50%, rgba(218, 30, 40, 0.2) 50%);
   border: 1px solid rgba(141, 141, 141, 0.4);
 }
 .fc-bar__center {

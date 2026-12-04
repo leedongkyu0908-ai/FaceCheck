@@ -98,3 +98,43 @@ def test_analyze_video_samples_frames(tmp_path):
 def test_analyze_video_no_face(tmp_path):
     df = analyze_video(_video(tmp_path), _NoFace(), load_demo_model(_checkpoint(tmp_path)), fps=2.5)
     assert df["p_spoof"].isna().all() and (df["n_faces"] == 0).all()
+
+
+def test_prepare_crop_matches_training_pipeline(tmp_path):
+    # 학습 크롭: crop_face → cv2.imwrite(jpg 95) → PIL.open().convert("RGB") 와 픽셀까지 같아야 한다
+    from facecheck.face import crop_face
+    rng = np.random.default_rng(0)
+    frame = rng.integers(0, 255, (480, 640, 3), dtype=np.uint8)
+    face = FaceBox(250, 170, 120, 130, 0.9)
+    crop, _ = crop_face(frame, face, 1.5, 256)
+    cv2.imwrite(str(tmp_path / "c.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    expected = np.array(Image.open(tmp_path / "c.jpg").convert("RGB"))
+    assert np.array_equal(np.array(prepare_crop(frame, face, 1.5)), expected)
+
+
+def test_smoother_tolerates_short_face_loss():
+    s = ScoreSmoother(n=3, max_miss=2)
+    s.add(0.8)
+    assert s.miss() == pytest.approx(0.8)  # 한두 프레임 놓쳐도 평균 유지
+    assert s.miss() == pytest.approx(0.8)
+    assert s.miss() is None  # 계속 놓치면 초기화
+    assert s.add(0.2) == pytest.approx(0.2)
+
+
+def test_analyze_video_releases_file_on_error(tmp_path):
+    # 분석 중 예외가 나도 영상 파일을 놓아야 임시 파일을 지울 수 있다 (Windows 파일 잠금)
+    class Boom:
+        crop_scale = 1.5
+
+        def score(self, crops):
+            raise RuntimeError("boom")
+
+    path = _video(tmp_path)
+    with pytest.raises(RuntimeError):
+        analyze_video(path, _FakeDetector(), Boom())
+    path.unlink()  # 잠겨 있으면 PermissionError
+    assert not path.exists()
+
+
+def test_bar_position_clamps():
+    assert bar_position(-0.5, 0.123) == 0.0 and bar_position(1.5, 0.123) == pytest.approx(1.0)

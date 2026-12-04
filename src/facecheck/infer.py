@@ -41,17 +41,32 @@ def verdict(p_spoof: float, threshold: float) -> str:
 
 
 class ScoreSmoother:
-    """최근 n프레임 점수 평균 (실시간 판정이 프레임마다 흔들리지 않게)."""
+    """최근 n프레임 점수 평균 (실시간 판정이 프레임마다 흔들리지 않게).
 
-    def __init__(self, n: int = 10):
+    얼굴을 max_miss 프레임까지 놓쳐도 평균을 유지한다 (검출이 한두 프레임 끊길 때 깜빡임 방지).
+    """
+
+    def __init__(self, n: int = 10, max_miss: int = 5):
         self.buf: deque[float] = deque(maxlen=n)
+        self.max_miss = max_miss
+        self.misses = 0
 
     def add(self, p: float) -> float:
+        self.misses = 0
         self.buf.append(float(p))
+        return float(np.mean(self.buf))
+
+    def miss(self) -> float | None:
+        """이번 프레임에 얼굴이 없음. 아직 유지 중이면 평균, 너무 오래 놓쳤으면 초기화하고 None."""
+        self.misses += 1
+        if self.misses > self.max_miss or not self.buf:
+            self.reset()
+            return None
         return float(np.mean(self.buf))
 
     def reset(self) -> None:
         self.buf.clear()
+        self.misses = 0
 
 
 def prepare_crop(frame_bgr: np.ndarray, face: FaceBox, crop_scale: float, size: int = CROP_SIZE) -> Image.Image:
@@ -107,18 +122,21 @@ def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> p
     if not cap.isOpened():
         raise ValueError(f"영상을 열 수 없습니다: {path}")
     vfps = cap.get(cv2.CAP_PROP_FPS)
+    vfps = vfps if vfps and vfps > 0 else 30.0  # FrameSampler와 같은 대체값 (fps 정보 없는 영상)
     sampler = FrameSampler(vfps, fps)
     rows = []
     idx = -1
-    while cap.grab():
-        idx += 1
-        if not sampler(idx):
-            continue
-        ok, frame = cap.retrieve()
-        if not ok:
-            continue
-        faces = detector.detect(frame)
-        p = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0]) if faces else float("nan")
-        rows.append({"time_sec": idx / vfps if vfps > 0 else float(idx), "p_spoof": p, "n_faces": len(faces)})
-    cap.release()
+    try:  # 예외가 나도 파일을 놓아야 호출한 쪽이 임시 파일을 지울 수 있다 (Windows 파일 잠금)
+        while cap.grab():
+            idx += 1
+            if not sampler(idx):
+                continue
+            ok, frame = cap.retrieve()
+            if not ok:
+                continue
+            faces = detector.detect(frame)
+            p = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0]) if faces else float("nan")
+            rows.append({"time_sec": idx / vfps, "p_spoof": p, "n_faces": len(faces)})
+    finally:
+        cap.release()
     return pd.DataFrame(rows, columns=["time_sec", "p_spoof", "n_faces"])

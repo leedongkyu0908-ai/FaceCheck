@@ -39,7 +39,7 @@ def get_detector() -> FaceDetector:
     return FaceDetector()
 
 
-@st.cache_resource
+@st.cache_resource(max_entries=1)
 def get_model(path: str, mtime: float):
     """데모 모델은 한 번만 읽는다 (파일이 바뀌면 mtime이 달라져 다시 읽음)."""
     return load_demo_model(Path(path))
@@ -86,16 +86,19 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
                               BOX_BGR[verdict(p, model.threshold)], 3)
                 render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균")
             else:
-                smoother.reset()
-                render_score(score_slot, None, model.threshold, "")
-            frame_slot.image(frame, channels="BGR", use_container_width=True)
+                p = smoother.miss()  # 한두 프레임 놓친 건 평균 유지, 오래 놓치면 초기화
+                render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균")
+            frame_slot.image(frame, channels="BGR", width="stretch")
             time.sleep(0.01)  # 화면 갱신이 밀리지 않게 잠깐 양보
     finally:
         src.release()
 
 
-def webcam_tab(model) -> None:
-    settings = load_collector(settings_path()) or CollectorSettings()
+def webcam_tab(model):
+    """웹캠 탭 화면을 그리고, 켜져 있으면 루프에 쓸 (frame_slot, score_slot)을 돌려준다.
+
+    루프는 스크립트 맨 끝에서 돌린다 (탭 안에서 돌리면 아래 '영상 업로드' 탭이 그려지지 않는다).
+    """
     left, right = st.columns([3, 2], gap="large")
     with right:
         on = st.toggle("웹캠 켜기", key="webcam_on")
@@ -106,8 +109,25 @@ def webcam_tab(model) -> None:
         if not on:
             frame_slot.markdown('<div class="fc-preview-empty">웹캠 켜기를 누르면 판정을 시작합니다</div>',
                                 unsafe_allow_html=True)
-    if on:
-        run_webcam(model, settings, frame_slot, score_slot)
+    return (frame_slot, score_slot) if on else None
+
+
+def _analyze_upload(up, det, model) -> pd.DataFrame | None:
+    """업로드 영상을 임시 파일로 분석하고 바로 지운다 (영상은 남기지 않는다)."""
+    fd, tmp = tempfile.mkstemp(suffix=Path(up.name).suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(up.getbuffer())
+        with st.spinner("분석 중…"):
+            return analyze_video(Path(tmp), det, model)
+    except ValueError as e:
+        st.error(str(e))
+        return None
+    finally:
+        try:
+            Path(tmp).unlink(missing_ok=True)
+        except OSError:
+            st.warning(f"임시 영상 파일을 지우지 못했습니다. 직접 지워 주세요: {tmp}")
 
 
 def upload_tab(model) -> None:
@@ -120,17 +140,17 @@ def upload_tab(model) -> None:
     except Exception as e:
         st.error(f"얼굴 검출 모델을 준비하지 못했습니다. ({e})")
         return
-    fd, tmp = tempfile.mkstemp(suffix=Path(up.name).suffix)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(up.getbuffer())
-        with st.spinner("분석 중…"):
-            df = analyze_video(Path(tmp), det, model)
-    except ValueError as e:
-        st.error(str(e))
+    # 같은 파일이면 다시 분석하지 않는다 (다른 위젯을 눌러 다시 실행될 때마다 수 초씩 걸리지 않게)
+    key = (up.file_id, model.threshold)
+    if st.session_state.get("upload_key") != key:
+        df = _analyze_upload(up, det, model)
+        if df is None:
+            return
+        st.session_state["upload_key"], st.session_state["upload_df"] = key, df
+    df = st.session_state["upload_df"]
+    if df.empty:
+        st.error("영상에서 프레임을 읽지 못했습니다. 파일이 손상됐거나 지원하지 않는 코덱일 수 있습니다.")
         return
-    finally:
-        Path(tmp).unlink(missing_ok=True)  # 업로드 영상은 남기지 않는다
 
     valid = df.dropna(subset=["p_spoof"])
     if valid.empty:
@@ -148,7 +168,7 @@ def upload_tab(model) -> None:
             y=alt.Y("p_spoof:Q", title="spoof 점수", scale=alt.Scale(domain=[0, 1])),
         )
         rule = alt.Chart(pd.DataFrame({"y": [model.threshold]})).mark_rule(strokeDash=[4, 4]).encode(y="y:Q")
-        st.altair_chart(line + rule, use_container_width=True)
+        st.altair_chart(line + rule, width="stretch")
         st.caption("점선 = 기준점. 점선보다 위면 SPOOF 쪽입니다.")
 
 
@@ -159,10 +179,16 @@ try:
 except FileNotFoundError as e:
     st.error(str(e))
     st.stop()
+except Exception as e:  # 깨졌거나 형식이 다른 체크포인트
+    st.error(f"데모 모델을 읽지 못했습니다: {path} ({e})  \nscripts/train_final.py 로 다시 학습해 주세요.")
+    st.stop()
 
 st.caption(f"모델 {path.name} · 기준점 {model.threshold:.3f} · 학습 인물 {len(model.people)}명 · 이 노트북에서만 실행")
 tab_cam, tab_up = st.tabs(["실시간 웹캠", "영상 업로드"])
 with tab_cam:
-    webcam_tab(model)
+    cam_slots = webcam_tab(model)
 with tab_up:
     upload_tab(model)
+if cam_slots:  # 두 탭을 다 그린 뒤에 웹캠 루프 시작
+    with tab_cam:
+        run_webcam(model, load_collector(settings_path()) or CollectorSettings(), *cam_slots)
