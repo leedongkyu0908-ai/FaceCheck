@@ -20,12 +20,14 @@ import streamlit as st
 
 from facecheck.collect import CollectorSettings, load_collector, settings_path
 from facecheck.face import REPO_ROOT, FaceDetector
-from facecheck.infer import ScoreSmoother, analyze_video, load_demo_model, prepare_crop, verdict
+from facecheck.infer import (TOO_CLOSE_RATIO, ScoreSmoother, analyze_video, face_too_close, load_demo_model,
+                             prepare_crop, verdict)
 from facecheck.recorder import CameraError, open_camera
 from ui import bar_html
 
 SMOOTH_N = 10  # 실시간 판정에 쓰는 최근 프레임 수
 VERDICT_TEXT = {"real": "REAL · 통과", "spoof": "SPOOF · 차단"}
+TOO_CLOSE_MSG = "얼굴이 너무 가깝습니다. 조금 떨어져 주세요 (가까우면 SPOOF로 치우칠 수 있음)"
 BOX_BGR = {"real": (72, 161, 36), "spoof": (40, 30, 218)}  # Carbon success / error
 
 
@@ -45,8 +47,8 @@ def get_model(path: str, mtime: float):
     return load_demo_model(Path(path))
 
 
-def render_score(slot, p: float | None, threshold: float, note: str) -> None:
-    """판정 글자 + 가로 막대 + 점수 숫자."""
+def render_score(slot, p: float | None, threshold: float, note: str, warn: str | None = None) -> None:
+    """판정 글자 + 가로 막대 + 점수 숫자 (+ 거리 안내)."""
     with slot.container():
         if p is None:
             st.markdown('<p class="fc-verdict fc-verdict--none">얼굴을 찾는 중</p>', unsafe_allow_html=True)
@@ -56,6 +58,8 @@ def render_score(slot, p: float | None, threshold: float, note: str) -> None:
         st.markdown(f'<p class="fc-verdict fc-verdict--{kind}">{VERDICT_TEXT[kind]}</p>', unsafe_allow_html=True)
         st.markdown(bar_html(p, threshold), unsafe_allow_html=True)
         st.caption(f"spoof 점수 {p:.3f} · 기준점 {threshold:.3f} · {note}")
+        if warn:
+            st.warning(warn)
 
 
 def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> None:
@@ -84,7 +88,9 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
                 f = faces[0]
                 cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)),
                               BOX_BGR[verdict(p, model.threshold)], 3)
-                render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균")
+                close = face_too_close(f, frame.shape[1])  # 가까우면 SPOOF로 치우침 (이슈 #20)
+                render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균",
+                             TOO_CLOSE_MSG if close else None)
             else:
                 p = smoother.miss()  # 한두 프레임 놓친 건 평균 유지, 오래 놓치면 초기화
                 render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균")
@@ -160,6 +166,9 @@ def upload_tab(model) -> None:
     left, right = st.columns([3, 2], gap="large")
     with right:
         render_score(st.empty(), p, model.threshold, f"얼굴이 잡힌 {len(valid)}/{len(df)}프레임 평균")
+        n_close = int((valid["face_ratio"] > TOO_CLOSE_RATIO).sum())
+        if n_close:
+            st.warning(f"얼굴이 너무 가깝게 찍힌 프레임 {n_close}장 — 가까우면 SPOOF로 치우칠 수 있습니다")
         n_spoof = int((valid["p_spoof"] >= model.threshold).sum())
         st.caption(f"프레임별: SPOOF {n_spoof} · REAL {len(valid) - n_spoof}")
     with left:

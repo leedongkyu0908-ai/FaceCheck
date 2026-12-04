@@ -35,6 +35,14 @@ def bar_position(p_spoof: float, threshold: float) -> float:
     return 0.5 + 0.5 * (p - threshold) / (1 - threshold) if threshold < 1 else 1.0
 
 
+TOO_CLOSE_RATIO = 0.35  # 학습 데이터 진짜 얼굴 90%가 화면 너비의 약 33.5%(1280px 중 429px) 이하
+
+
+def face_too_close(face: FaceBox, frame_w: int, max_ratio: float = TOO_CLOSE_RATIO) -> bool:
+    """얼굴이 학습 데이터의 진짜 얼굴보다 크게 찍혔는지 (가까우면 모델이 SPOOF 쪽으로 치우침, 이슈 #20)."""
+    return face.w / frame_w > max_ratio
+
+
 def verdict(p_spoof: float, threshold: float) -> str:
     """학습 지표와 같은 규칙: p >= 기준점이면 spoof."""
     return "spoof" if p_spoof >= threshold else "real"
@@ -117,7 +125,10 @@ def load_demo_model(path: Path) -> DemoModel:
 
 
 def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> pd.DataFrame:
-    """영상에서 초당 fps장을 뽑아 프레임별 spoof 점수를 낸다. 얼굴이 없으면 p_spoof는 NaN."""
+    """영상에서 초당 fps장을 뽑아 프레임별 spoof 점수를 낸다. 얼굴이 없으면 p_spoof는 NaN.
+
+    face_ratio = 얼굴 너비 / 화면 너비 (너무 가까운 프레임 안내용, TOO_CLOSE_RATIO 참고)
+    """
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise ValueError(f"영상을 열 수 없습니다: {path}")
@@ -136,7 +147,8 @@ def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> p
                 continue
             faces = detector.detect(frame)
             p = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0]) if faces else float("nan")
-            rows.append({"time_sec": idx / vfps, "p_spoof": p, "n_faces": len(faces)})
+            ratio = faces[0].w / frame.shape[1] if faces else float("nan")
+            rows.append({"time_sec": idx / vfps, "p_spoof": p, "n_faces": len(faces), "face_ratio": ratio})
     finally:
         cap.release()
-    return pd.DataFrame(rows, columns=["time_sec", "p_spoof", "n_faces"])
+    return pd.DataFrame(rows, columns=["time_sec", "p_spoof", "n_faces", "face_ratio"])
