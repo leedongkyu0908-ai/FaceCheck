@@ -1,0 +1,15 @@
+{
+  "people": [
+    "b1",
+    "b9"
+  ],
+  "n_train": 2136,
+  "n_val": 543,
+  "n_train_by_attack": {
+    "none": 1129,
+    "phone": 475,
+    "print": 532
+  },
+  "best_epoch": 10,
+  "best_val_loss": 0.0385547629195494
+}
