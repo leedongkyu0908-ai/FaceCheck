@@ -1,8 +1,11 @@
 """LOPO 학습·평가 실행: config → 분할 → fold별 학습/검증/테스트 → experiments/ 기록.
 
-출력 폴더:
+출력 폴더 (LOPO, run_experiment):
     config.yaml, metrics.json, predictions.csv, curves.png,
     fold<k>_<인물>/history.csv, weights/fold<k>_<인물>.pt (git 제외)
+
+출력 폴더 (데모용 최종 모델, run_final — 모든 인물로 학습, 테스트 점수 없음):
+    config.yaml, final.json, history.csv, curves.png, weights/final.pt (git 제외)
 """
 
 from __future__ import annotations
@@ -24,12 +27,13 @@ from torch.utils.data import DataLoader
 from facecheck.data import FaceCropDataset, build_transforms
 from facecheck.metrics import compute_metrics, summarize
 from facecheck.models import build_model
-from facecheck.splits import Fold, lopo_folds, prepare_frames
+from facecheck.splits import Fold, _split_val, lopo_folds, prepare_frames
 
 DEFAULTS: dict = {
     "name": "experiment",
+    # crop_size: 전처리(extract_faces --size)가 저장한 크롭 한 변. 데모 추론이 같은 크기로 잘라야 학습과 같아진다
     "data": {"index": "data/crops/index.csv", "crops_root": "data/crops", "crop_scale": 1.5,
-             "input_size": 224, "merge_people": None, "exclude_multi_face": True,
+             "crop_size": 256, "input_size": 224, "merge_people": None, "exclude_multi_face": True,
              "train_attacks": None, "val_ratio": 0.2},
     "model": {"name": "mobilenet_v3_small", "pretrained": True, "finetune": "full"},
     "train": {"epochs": 10, "batch_size": 32, "lr": 3.0e-4, "weight_decay": 1.0e-4,
@@ -120,21 +124,22 @@ def _predict(model, loader, device) -> np.ndarray:
     return out
 
 
-def _train_fold(fold: Fold, cfg: dict, device: torch.device, fold_dir: Path) -> tuple[dict, int, np.ndarray]:
-    """fold 하나를 학습하고 (best state_dict, best epoch, test spoof 확률)을 돌려준다."""
+def _fit(train_df: pd.DataFrame, val_df: pd.DataFrame, cfg: dict, device: torch.device, tag: str,
+         history_path: Path) -> tuple[nn.Module, dict, int]:
+    """train_df로 학습하고 val 손실이 가장 낮은 epoch를 고른다. (모델, best state_dict, best epoch)."""
     t, m = cfg["train"], cfg["model"]
     set_seed(t["seed"])
     model = build_model(m["name"], m["pretrained"], m["finetune"]).to(device)
-    n_real = int((fold.train["y"] == 0).sum())
-    n_spoof = int((fold.train["y"] == 1).sum())
+    n_real = int((train_df["y"] == 0).sum())
+    n_spoof = int((train_df["y"] == 1).sum())
     pos_weight = torch.tensor(n_real / n_spoof if n_spoof else 1.0, device=device)
     loss_fn = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=t["lr"], weight_decay=t["weight_decay"])
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=t["epochs"])
 
-    train_dl = _loader(fold.train, cfg, train=True)
-    val_dl = _loader(fold.val, cfg, train=False) if len(fold.val) else None
+    train_dl = _loader(train_df, cfg, train=True)
+    val_dl = _loader(val_df, cfg, train=False) if len(val_df) else None
     history, best_state, best_epoch, best_val = [], None, 0, float("inf")
     for epoch in range(1, t["epochs"] + 1):
         start = time.time()
@@ -142,16 +147,22 @@ def _train_fold(fold: Fold, cfg: dict, device: torch.device, fold_dir: Path) -> 
         va = _run_epoch(model, val_dl, loss_fn, device) if val_dl else float("nan")
         sched.step()
         history.append({"epoch": epoch, "train_loss": tr, "val_loss": va, "sec": round(time.time() - start, 1)})
-        print(f"  [{fold.name}] epoch {epoch}/{t['epochs']}  train {tr:.4f}  val {va:.4f}  "
+        print(f"  [{tag}] epoch {epoch}/{t['epochs']}  train {tr:.4f}  val {va:.4f}  "
               f"({time.time() - start:.0f}s)", flush=True)
         # val 손실 최소 epoch를 고른다. val이 비거나 손실이 계속 NaN이면 마지막 epoch.
         if val_dl is None or va < best_val or (best_state is None and epoch == t["epochs"]):
             best_val, best_epoch = va, epoch
             best_state = copy.deepcopy(model.state_dict())
 
-    fold_dir.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(history).to_csv(fold_dir / "history.csv", index=False)
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(history).to_csv(history_path, index=False)
     model.load_state_dict(best_state)
+    return model, best_state, best_epoch
+
+
+def _train_fold(fold: Fold, cfg: dict, device: torch.device, fold_dir: Path) -> tuple[dict, int, np.ndarray]:
+    """fold 하나를 학습하고 (best state_dict, best epoch, test spoof 확률)을 돌려준다."""
+    model, best_state, best_epoch = _fit(fold.train, fold.val, cfg, device, fold.name, fold_dir / "history.csv")
     p = _predict(model, _loader(fold.test, cfg, train=False), device)
     return best_state, best_epoch, p
 
@@ -218,6 +229,49 @@ def run_experiment(cfg: dict, out_dir: Path, max_folds: int | None = None) -> di
     pd.concat(preds, ignore_index=True).to_csv(out_dir / "predictions.csv", index=False)
     _plot_curves(histories, out_dir / "curves.png")
     return res
+
+
+def run_final(cfg: dict, out_dir: Path) -> dict:
+    """데모용 최종 모델: **모든 인물**로 학습해 weights/final.pt를 저장하고 학습 정보(final.json 내용)를 돌려준다.
+
+    - 테스트할 사람이 남지 않으므로 성능 점수는 없다. 성능은 같은 config의 LOPO 결과로 말한다.
+    - epoch 선택은 LOPO와 같게 각 영상 뒤 val_ratio 구간의 val 손실로 한다 (그 구간은 학습에 쓰지 않음).
+    - train_attacks를 주면 LOPO와 같게 그 공격 종류만 학습한다.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False),
+                                         encoding="utf-8")
+    torch.set_num_threads(resolve_threads(cfg["train"]["num_threads"]))
+    device = pick_device()
+    d = cfg["data"]
+
+    df = prepare_frames(pd.read_csv(d["index"]), d["merge_people"], d["exclude_multi_face"])
+    if d["train_attacks"] is not None:
+        df = df[df["attack"].isin({"none", *d["train_attacks"]})]
+    if df.empty:
+        raise ValueError("학습할 프레임이 없습니다 (index.csv와 train_attacks를 확인하세요)")
+    train, val = _split_val(df, d["val_ratio"])
+    people = sorted(df["person"].unique())
+    print(f"[{cfg['name']} 최종] 기기 {device}, 인물 {len(people)}명 {people}, "
+          f"학습 {len(train)}장 / val {len(val)}장", flush=True)
+
+    _, state, best_epoch = _fit(train, val, cfg, device, "final", out_dir / "history.csv")
+    (out_dir / "weights").mkdir(exist_ok=True)
+    torch.save(state, out_dir / "weights" / "final.pt")
+    history = pd.read_csv(out_dir / "history.csv")
+    _plot_curves({"final": history}, out_dir / "curves.png")
+
+    best_val = history.loc[history["epoch"] == best_epoch, "val_loss"].iloc[0]
+    info = {
+        "people": people,
+        "n_train": int(len(train)), "n_val": int(len(val)),
+        "n_train_by_attack": {str(k): int(v) for k, v in train["attack"].value_counts().sort_index().items()},
+        "best_epoch": int(best_epoch),
+        "best_val_loss": None if pd.isna(best_val) else float(best_val),
+    }
+    (out_dir / "final.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    return info
 
 
 def _fmt(s: dict | None) -> str:

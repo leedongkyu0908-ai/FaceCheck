@@ -88,3 +88,26 @@ def test_run_experiment_nan_val_and_no_real(fake_data, tmp_path, monkeypatch):
     res = run_experiment(fake_data, tmp_path / "o3", max_folds=1)
     assert res["folds"][0]["metrics"]["bpcer"] is None
     assert res["folds"][0]["best_epoch"] == 1
+
+
+def test_run_final_trains_on_everyone(fake_data, tmp_path):
+    # 데모용 최종 모델: 모든 인물로 학습, weights/final.pt 하나, 테스트 점수 없음
+    from facecheck.experiment import run_final
+
+    out = tmp_path / "final"
+    info = run_final(fake_data, out)
+    assert info["people"] == ["p1", "p2", "p3"]
+    assert info["n_train"] + info["n_val"] == 36  # 모든 프레임이 train 또는 val (val = 각 영상 뒤 20%)
+    assert info["n_val"] == 6 * 2  # 영상 6개 × ceil(6×0.2)=2장
+    assert [p.name for p in (out / "weights").glob("*.pt")] == ["final.pt"]
+    for name in ["config.yaml", "final.json", "history.csv", "curves.png"]:
+        assert (out / name).exists()
+    assert not (out / "metrics.json").exists()
+
+
+def test_run_final_respects_train_attacks(fake_data, tmp_path):
+    from facecheck.experiment import run_final
+
+    fake_data["data"]["train_attacks"] = []  # 위조 없이 real만 (공격 종류 필터가 최종 학습에도 적용되는지)
+    info = run_final(fake_data, tmp_path / "f2")
+    assert info["n_train_by_attack"] == {"none": 12}
