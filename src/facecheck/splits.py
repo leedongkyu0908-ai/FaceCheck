@@ -50,9 +50,13 @@ class Fold:
 
 
 def _split_val(df: pd.DataFrame, val_ratio: float) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """각 (인물, 영상)의 frame_idx 뒤쪽 val_ratio를 val로 뗀다. 1장짜리 영상은 전부 train."""
+    """각 영상의 frame_idx 뒤쪽 val_ratio를 val로 뗀다. 1장짜리 영상은 전부 train.
+
+    영상 이름은 원래 ID 폴더 안에서만 고유하므로(예: b1·b2 모두 real_s1_b.mp4)
+    합친 person이 아니라 원래 person_id 기준으로 영상을 구분한다.
+    """
     val_idx: list[int] = []
-    for _, g in df.groupby(["person", "video"], sort=False):
+    for _, g in df.groupby(["person_id", "video"], sort=False):
         n = len(g)
         if n < 2 or val_ratio <= 0:
             continue
@@ -73,6 +77,11 @@ def lopo_folds(df: pd.DataFrame, val_ratio: float = 0.2,
     people = sorted(df["person"].unique())
     if len(people) < 2:
         raise ValueError(f"LOPO는 사람이 2명 이상 필요합니다 (현재 {len(people)}명: {people})")
+    if train_attacks is not None:
+        known = set(df["attack"]) - {"none"}
+        unknown = [a for a in train_attacks if a not in known]
+        if unknown:  # 오타면 train에서 위조가 전부 빠진 채 조용히 학습된다
+            raise ValueError(f"train_attacks에 데이터에 없는 공격 종류가 있습니다: {unknown} (있는 것: {sorted(known)})")
     folds = []
     for k, person in enumerate(people, 1):
         test = df[df["person"] == person].reset_index(drop=True)

@@ -144,8 +144,8 @@ def _train_fold(fold: Fold, cfg: dict, device: torch.device, fold_dir: Path) -> 
         history.append({"epoch": epoch, "train_loss": tr, "val_loss": va, "sec": round(time.time() - start, 1)})
         print(f"  [{fold.name}] epoch {epoch}/{t['epochs']}  train {tr:.4f}  val {va:.4f}  "
               f"({time.time() - start:.0f}s)", flush=True)
-        # val 손실 최소 epoch를 고른다. val이 비면 마지막 epoch.
-        if val_dl is None or va < best_val:
+        # val 손실 최소 epoch를 고른다. val이 비거나 손실이 계속 NaN이면 마지막 epoch.
+        if val_dl is None or va < best_val or (best_state is None and epoch == t["epochs"]):
             best_val, best_epoch = va, epoch
             best_state = copy.deepcopy(model.state_dict())
 
@@ -210,9 +210,8 @@ def run_experiment(cfg: dict, out_dir: Path, max_folds: int | None = None) -> di
         preds.append(pd.DataFrame({"fold": fold.name, "rel_path": fold.test["rel_path"],
                                    "person": fold.test["person"], "label": fold.test["label"],
                                    "attack": fold.test["attack"], "p_spoof": p}))
-        acer = metrics["acer"]
-        print(f"  → {fold.name}: acc {metrics['accuracy']:.3f}  "
-              f"ACER {'-' if acer is None else f'{acer:.3f}'}  BPCER {metrics['bpcer']:.3f}", flush=True)
+        show = {k: "-" if metrics[k] is None else f"{metrics[k]:.3f}" for k in ("accuracy", "acer", "bpcer")}
+        print(f"  → {fold.name}: acc {show['accuracy']}  ACER {show['acer']}  BPCER {show['bpcer']}", flush=True)
 
     res = {"folds": results, "summary": summarize([r["metrics"] for r in results])}
     (out_dir / "metrics.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")

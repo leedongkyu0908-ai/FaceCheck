@@ -75,3 +75,19 @@ def test_train_attacks_filter_keeps_test():
 def test_lopo_needs_two_people():
     with pytest.raises(ValueError, match="2명"):
         lopo_folds(prepare_frames(_toy()[lambda d: d.person_id == "a1"]))
+
+
+def test_val_tail_per_original_video_after_merge():
+    # b1·b2를 합쳐도 영상 이름이 같은(real_s1_b.mp4) 두 영상은 각각 뒤 20%가 val
+    df = pd.DataFrame(_rows("a1", "real_s1_a.mp4", "none", 4)
+                      + _rows("b1", "real_s1_b.mp4", "none", 10)
+                      + _rows("b2", "real_s1_b.mp4", "none", 4))  # 길이가 다른 같은 이름 영상
+    f = lopo_folds(prepare_frames(df, merge_people=[["b1", "b2"]]))[0]  # test=a1
+    v = f.val[f.val.video == "real_s1_b.mp4"]
+    assert sorted(v[v.person_id == "b1"].frame_idx) == [8, 9]
+    assert sorted(v[v.person_id == "b2"].frame_idx) == [3]
+
+
+def test_train_attacks_unknown_name():
+    with pytest.raises(ValueError, match="phnoe"):
+        lopo_folds(prepare_frames(_toy()), train_attacks=["phnoe"])

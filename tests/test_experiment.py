@@ -70,3 +70,21 @@ def test_resolve_threads():
     assert resolve_threads(None, cpu_count=18) == 12  # 기본: 논리 코어의 2/3 (전부 쓰면 오히려 느림)
     assert resolve_threads(None, cpu_count=1) == 1
     assert resolve_threads(4, cpu_count=18) == 4  # config로 지정하면 그대로
+
+
+def test_run_experiment_nan_val_and_no_real(fake_data, tmp_path, monkeypatch):
+    # val 손실이 계속 NaN(발산)이어도, 테스트 인물에 real이 없어도 죽지 않고 끝까지 기록
+    import facecheck.experiment as ex
+    real_run = ex._run_epoch
+
+    def nan_val(model, loader, loss_fn, device, optimizer=None):
+        loss = real_run(model, loader, loss_fn, device, optimizer)
+        return loss if optimizer is not None else float("nan")
+
+    monkeypatch.setattr(ex, "_run_epoch", nan_val)
+    idx = pd.read_csv(fake_data["data"]["index"])
+    idx = idx[~((idx.person_id == "p1") & (idx.y == 0))]  # p1은 위조 영상만
+    idx.to_csv(fake_data["data"]["index"], index=False)
+    res = run_experiment(fake_data, tmp_path / "o3", max_folds=1)
+    assert res["folds"][0]["metrics"]["bpcer"] is None
+    assert res["folds"][0]["best_epoch"] == 1

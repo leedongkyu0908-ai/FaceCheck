@@ -34,3 +34,9 @@ def test_summarize_skips_none():
                    {"acer": 0.4, "auc": 0.9, "apcer": {"phone": 0.3}}])
     assert s["acer"]["mean"] == pytest.approx(0.3) and s["auc"] == {"mean": 0.9, "std": 0.0, "n": 1}
     assert s["apcer"]["phone"]["mean"] == pytest.approx(0.2)
+
+
+def test_metrics_no_spoof_f1_is_none():
+    # 위조가 없는 fold의 F1은 정의되지 않음 → 0.0으로 평균을 깎지 않도록 None
+    m = compute_metrics([0, 0, 0], [0.1, 0.6, 0.2], ["none"] * 3)
+    assert m["f1"] is None

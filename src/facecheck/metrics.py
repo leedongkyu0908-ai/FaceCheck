@@ -35,7 +35,8 @@ def compute_metrics(y_true: Sequence[int], p_spoof: Sequence[float], attacks: Se
     return {
         "n": int(len(y)),
         "accuracy": float((pred == y).mean()) if len(y) else None,
-        "f1": float(f1_score(y, pred, zero_division=0)) if len(y) else None,
+        # 위조가 없으면 F1은 정의되지 않음 (0.0으로 두면 fold 평균을 깎는다)
+        "f1": float(f1_score(y, pred, zero_division=0)) if (y == 1).any() else None,
         "auc": float(roc_auc_score(y, p)) if both else None,
         "bpcer": bpcer,
         "apcer": apcer,
