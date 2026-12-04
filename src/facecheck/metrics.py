@@ -1,0 +1,63 @@
+"""위조 탐지 지표 (ISO/IEC 30107-3 방식, Spoof를 양성으로 본다).
+
+- APCER: 위조를 진짜로 통과시킨 비율 (공격 종류별, 최악값 = apcer_max)
+- BPCER: 진짜를 위조로 막은 비율
+- ACER : (apcer_max + bpcer) / 2
+계산할 수 없는 값(예: 테스트 인물에 위조가 없음)은 None으로 둔다.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+from sklearn.metrics import f1_score, roc_auc_score
+
+
+def compute_metrics(y_true: Sequence[int], p_spoof: Sequence[float], attacks: Sequence[str],
+                    threshold: float = 0.5) -> dict:
+    """프레임별 정답·spoof 확률·공격 종류로 지표 dict를 만든다."""
+    y = np.asarray(y_true, dtype=int)
+    p = np.asarray(p_spoof, dtype=float)
+    att = np.asarray(attacks, dtype=object)
+    pred = (p >= threshold).astype(int)
+
+    real = y == 0
+    bpcer = float(pred[real].mean()) if real.any() else None
+    apcer: dict[str, float] = {}
+    for a in sorted(set(att[y == 1])):
+        mask = (y == 1) & (att == a)
+        apcer[str(a)] = float((pred[mask] == 0).mean())
+    apcer_max = max(apcer.values()) if apcer else None
+    acer = (apcer_max + bpcer) / 2 if apcer_max is not None and bpcer is not None else None
+    both = len(set(y.tolist())) == 2
+
+    return {
+        "n": int(len(y)),
+        "accuracy": float((pred == y).mean()) if len(y) else None,
+        "f1": float(f1_score(y, pred, zero_division=0)) if len(y) else None,
+        "auc": float(roc_auc_score(y, p)) if both else None,
+        "bpcer": bpcer,
+        "apcer": apcer,
+        "apcer_max": apcer_max,
+        "acer": acer,
+    }
+
+
+def _stat(values: list) -> dict:
+    """None을 뺀 값들의 평균·표준편차(ddof=0)·개수."""
+    v = [float(x) for x in values if x is not None]
+    if not v:
+        return {"mean": None, "std": None, "n": 0}
+    return {"mean": float(np.mean(v)), "std": float(np.std(v)), "n": len(v)}
+
+
+def summarize(per_fold: list[dict]) -> dict:
+    """fold별 지표를 평균 ± 표준편차로 요약한다. apcer는 공격 종류별로 요약."""
+    out: dict = {}
+    keys = [k for k in dict.fromkeys(k for m in per_fold for k in m) if k not in ("apcer", "n")]
+    for k in keys:
+        out[k] = _stat([m.get(k) for m in per_fold])
+    attacks = sorted({a for m in per_fold for a in (m.get("apcer") or {})})
+    out["apcer"] = {a: _stat([(m.get("apcer") or {}).get(a) for m in per_fold]) for a in attacks}
+    return out
