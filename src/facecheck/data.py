@@ -35,16 +35,41 @@ class RandomJpeg:
         return Image.open(buf).convert("RGB")
 
 
+class RandomResolution:
+    """확률 p로 이미지를 원래 크기의 min_frac~max_frac 배로 줄였다가 다시 키운다 (해상도·선명도 흔들기).
+
+    멀리 있는 얼굴은 작게 찍혀 크롭을 키우면 흐릿해지고, 가까운 얼굴은 선명하다.
+    학습 데이터에서 위조가 더 크게(가깝게) 찍혀 '선명하면 위조'라는 지름길이 생겼으므로 이를 약하게 한다 (이슈 #20).
+    """
+
+    def __init__(self, min_frac: float = 0.3, max_frac: float = 0.9, p: float = 0.5):
+        self.min_frac, self.max_frac, self.p = min_frac, max_frac, p
+
+    def __call__(self, img: Image.Image) -> Image.Image:
+        if random.random() >= self.p:
+            return img
+        w, h = img.size
+        f = random.uniform(self.min_frac, self.max_frac)
+        small = img.resize((max(1, round(w * f)), max(1, round(h * f))), Image.BILINEAR)
+        return small.resize((w, h), Image.BILINEAR)
+
+
 def build_transforms(train: bool, input_size: int, augment: dict | None = None) -> Callable:
     """학습(증강 포함) 또는 평가용 변환을 만든다.
 
-    augment 키: color_jitter(기본 True), blur(기본 False), jpeg(기본 False)
+    augment 키: color_jitter(기본 True), blur(기본 False), jpeg(기본 False),
+               scale_min(RandomResizedCrop 최소 비율, 기본 0.8 — 낮추면 얼굴을 확대한 크롭이 섞임),
+               res_jitter(기본 False — RandomResolution으로 해상도 흔들기)
     """
     norm = [T.ToTensor(), T.Normalize(IMAGENET_MEAN, IMAGENET_STD)]
     if not train:
         return T.Compose([T.Resize((input_size, input_size)), *norm])
-    aug = {"color_jitter": True, "blur": False, "jpeg": False, **(augment or {})}
-    steps: list = [T.RandomResizedCrop(input_size, scale=(0.8, 1.0)), T.RandomHorizontalFlip()]
+    aug = {"color_jitter": True, "blur": False, "jpeg": False, "scale_min": 0.8, "res_jitter": False,
+           **(augment or {})}
+    steps: list = []
+    if aug["res_jitter"]:
+        steps.append(RandomResolution())
+    steps += [T.RandomResizedCrop(input_size, scale=(aug["scale_min"], 1.0)), T.RandomHorizontalFlip()]
     if aug["color_jitter"]:
         steps.append(T.ColorJitter(0.4, 0.3, 0.2, 0.02))
     if aug["blur"]:

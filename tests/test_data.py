@@ -43,3 +43,18 @@ def test_dataset_missing_file(tmp_path):
     ds = FaceCropDataset(_df(tmp_path, missing=True), tmp_path, 1.5, build_transforms(False, 32))
     with pytest.raises(FileNotFoundError, match="f000009"):
         ds[0]
+
+
+def test_random_resolution_blurs_but_keeps_size():
+    import numpy as np
+    from facecheck.data import RandomResolution
+    checker = Image.fromarray((np.indices((64, 64)).sum(0) % 2 * 255).astype("uint8")).convert("RGB")
+    out = RandomResolution(min_frac=0.25, p=1.0)(checker)
+    assert out.size == (64, 64)
+    # 촘촘한 체크무늬(고해상도 질감)가 뭉개짐 → 얼굴 크기에 따른 선명도 차이를 학습 단서로 못 쓰게
+    assert np.array(out).std() < np.array(checker).std() * 0.5
+
+
+def test_train_transform_size_aug_shape():
+    t = build_transforms(True, 32, {"scale_min": 0.4, "res_jitter": True})
+    assert t(Image.new("RGB", (64, 64))).shape == (3, 32, 32)

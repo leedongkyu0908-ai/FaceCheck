@@ -35,7 +35,7 @@ DEFAULTS: dict = {
     "model": {"name": "mobilenet_v3_small", "pretrained": True, "finetune": "full"},
     "train": {"epochs": 10, "batch_size": 32, "lr": 3.0e-4, "weight_decay": 1.0e-4,
               "seed": 42, "num_workers": 0, "num_threads": None},
-    "augment": {"color_jitter": True, "blur": False, "jpeg": False},
+    "augment": {"color_jitter": True, "blur": False, "jpeg": False, "scale_min": 0.8, "res_jitter": False},
 }
 
 
