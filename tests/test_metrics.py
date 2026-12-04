@@ -40,3 +40,17 @@ def test_metrics_no_spoof_f1_is_none():
     # 위조가 없는 fold의 F1은 정의되지 않음 → 0.0으로 평균을 깎지 않도록 None
     m = compute_metrics([0, 0, 0], [0.1, 0.6, 0.2], ["none"] * 3)
     assert m["f1"] is None
+
+
+def test_eer_threshold():
+    from facecheck.metrics import eer_threshold
+    y = [0, 0, 0, 0, 1, 1, 1, 1]
+    p = [0.1, 0.2, 0.3, 0.4, 0.35, 0.6, 0.7, 0.8]
+    # 0.35와 0.4 사이(중간값 0.375)에서 BPCER 1/4(0.4 거부) = APCER 1/4(0.35 통과)
+    assert eer_threshold(y, p) == pytest.approx(0.375)
+
+
+def test_eer_threshold_needs_both_classes():
+    from facecheck.metrics import eer_threshold
+    with pytest.raises(ValueError):
+        eer_threshold([0, 0], [0.1, 0.2])

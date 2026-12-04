@@ -88,3 +88,9 @@ def test_run_experiment_nan_val_and_no_real(fake_data, tmp_path, monkeypatch):
     res = run_experiment(fake_data, tmp_path / "o3", max_folds=1)
     assert res["folds"][0]["metrics"]["bpcer"] is None
     assert res["folds"][0]["best_epoch"] == 1
+
+
+def test_run_experiment_writes_oof_threshold(fake_data, tmp_path):
+    res = run_experiment(fake_data, tmp_path / "o4")
+    assert "threshold_oof" in res and len(res["threshold_oof"]["folds"]) == 3
+    assert 0 < res["threshold_oof"]["global_threshold"] < 1

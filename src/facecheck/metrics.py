@@ -45,6 +45,26 @@ def compute_metrics(y_true: Sequence[int], p_spoof: Sequence[float], attacks: Se
     }
 
 
+def eer_threshold(y_true: Sequence[int], p_spoof: Sequence[float]) -> float:
+    """BPCER(진짜 거부율)와 전체 APCER(위조 통과율)가 가장 가까워지는 기준점(EER 지점).
+
+    후보는 정렬된 고유 점수들의 중간값이다 (점수 바로 위·아래가 아니라 가운데에 두어 안정적).
+    판정은 p >= 기준점이면 spoof. 같은 차이가 여러 개면 그 후보들의 중앙값을 쓴다.
+    """
+    y = np.asarray(y_true, dtype=int)
+    p = np.asarray(p_spoof, dtype=float)
+    if len(set(y.tolist())) < 2:
+        raise ValueError("기준점을 정하려면 real과 spoof가 모두 있어야 합니다")
+    u = np.unique(p)
+    cands = np.concatenate([[u[0] - 1e-6], (u[:-1] + u[1:]) / 2, [u[-1] + 1e-6]])
+    real, spoof = np.sort(p[y == 0]), np.sort(p[y == 1])
+    bpcer = 1 - np.searchsorted(real, cands, side="left") / len(real)  # real 중 p >= t 비율
+    apcer = np.searchsorted(spoof, cands, side="left") / len(spoof)  # spoof 중 p < t 비율
+    diff = np.abs(bpcer - apcer)
+    best = cands[diff == diff.min()]
+    return float(np.median(best))
+
+
 def _stat(values: list) -> dict:
     """None을 뺀 값들의 평균·표준편차(ddof=0)·개수."""
     v = [float(x) for x in values if x is not None]

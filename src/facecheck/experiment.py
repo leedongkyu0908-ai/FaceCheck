@@ -25,6 +25,7 @@ from facecheck.data import FaceCropDataset, build_transforms
 from facecheck.metrics import compute_metrics, summarize
 from facecheck.models import build_model
 from facecheck.splits import Fold, lopo_folds, prepare_frames
+from facecheck.threshold import oof_rescore
 
 DEFAULTS: dict = {
     "name": "experiment",
@@ -213,9 +214,11 @@ def run_experiment(cfg: dict, out_dir: Path, max_folds: int | None = None) -> di
         show = {k: "-" if metrics[k] is None else f"{metrics[k]:.3f}" for k in ("accuracy", "acer", "bpcer")}
         print(f"  → {fold.name}: acc {show['accuracy']}  ACER {show['acer']}  BPCER {show['bpcer']}", flush=True)
 
-    res = {"folds": results, "summary": summarize([r["metrics"] for r in results])}
+    pred = pd.concat(preds, ignore_index=True)
+    res = {"folds": results, "summary": summarize([r["metrics"] for r in results]),
+           "threshold_oof": oof_rescore(pred)}  # 임계값 0.5 대신 교차 검증 기준점으로 다시 채점
     (out_dir / "metrics.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
-    pd.concat(preds, ignore_index=True).to_csv(out_dir / "predictions.csv", index=False)
+    pred.to_csv(out_dir / "predictions.csv", index=False)
     _plot_curves(histories, out_dir / "curves.png")
     return res
 

@@ -113,6 +113,7 @@ python scripts/train.py --config experiments/configs/cnn_baseline.yaml --epochs 
   - 얼굴 2개 프레임(`n_faces > 1`)은 제외, 검증(val)은 학습 인물 각 영상의 뒤 20% (epoch 선택에만 사용)
 - config 4종 (`experiments/configs/`): `cnn_baseline`(자체 CNN), `mobilenet_v3`, `resnet18`, `mobilenet_v3_phone_only`(폰만 학습 → 인쇄 사진은 학습에 없던 공격으로 테스트)
 - 지표: Accuracy, F1, AUC + **APCER**(위조 통과율, 공격 종류별) · **BPCER**(진짜 거부율) · **ACER**(둘의 평균), fold별 값과 평균 ± 표준편차
+- **기준점**: 임계값 0.5 결과와 함께, 다른 사람들의 테스트 점수로 정한 EER 기준점(교차 검증 기준점)으로 다시 채점한 결과를 `metrics.json`의 `threshold_oof`에 저장. 이미 끝난 실험은 `python scripts/rescore.py experiments/<폴더>` (출력의 "데모용 기준점"을 데모 앱에 사용)
 - 결과: `experiments/<YYYYMMDD_HHMM>_<config이름>/` — 끝나면 [experiments/README.md](experiments/README.md) 표에 붙일 한 줄을 출력
 - 속도 (Core Ultra 5 125H, CPU): MobileNetV3 224px 약 80초/epoch → 7명 × 10 epoch 약 1시간 반
 
