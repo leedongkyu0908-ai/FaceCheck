@@ -16,6 +16,7 @@ runs/
 
 # experiments/ 는 config·결과(json/csv/png)만 커밋, 가중치는 제외
 experiments/**/weights/
+experiments/*.log
 
 # ===== Python =====
 __pycache__/
