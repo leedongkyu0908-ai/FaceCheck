@@ -1,7 +1,7 @@
 """FaceCheck 로컬 웹앱 진입점.
 
 실행: 저장소 루트에서 streamlit run app/main.py
-- 상단 탭: 데이터 수집 / 데모(준비 중)
+- 상단 탭: 데이터 수집 / 데모(최종 모델로 영상·웹캠 판정)
 - 오른쪽 위 상태 칩: 촬영자, 진행 중인 세션, 저장 현황
 화면 규칙은 DESIGN.md.
 """
@@ -33,7 +33,7 @@ st.logo(str(_APP / "assets" / "logo.svg"), size="large")
 page = st.navigation(
     [
         st.Page("views/collect.py", title="데이터 수집", default=True),
-        st.Page("views/demo.py", title="데모 (준비 중)"),
+        st.Page("views/demo.py", title="데모"),
     ],
     position="top",
 )

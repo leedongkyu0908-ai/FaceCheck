@@ -125,9 +125,53 @@ def test_pick_done_item_offers_retake(tmp_path, monkeypatch):
     assert at.button(key="record").label == "다시 찍기 (덮어쓰기)"
 
 
-def test_demo_page_renders():
-    at = AppTest.from_file(str(APP / "views" / "demo.py")).run()
+# ---------- 데모 ----------
+def _demo(tmp_path, monkeypatch):
+    monkeypatch.setenv("FACECHECK_EXPERIMENTS_DIR", str(tmp_path / "experiments"))
+    monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
+    return AppTest.from_file(str(APP / "views" / "demo.py"), default_timeout=30).run()
+
+
+def test_demo_without_model_shows_train_command(tmp_path, monkeypatch):
+    at = _demo(tmp_path, monkeypatch)
     assert not at.exception
+    assert at.warning and "최종 모델이 없습니다" in at.warning[0].value
+    assert any("--final" in c.value for c in at.code)
+    assert not at.tabs
+
+
+def test_demo_lists_new_model_and_shows_tabs(tmp_path, monkeypatch):
+    from test_inference import make_exp
+
+    make_exp(tmp_path / "experiments", "20261204_1200_cnn_final")
+    at = _demo(tmp_path, monkeypatch)
+    assert not at.exception and not at.error
+    assert at.selectbox(key="model").options == ["20261204_1200_cnn_final"]
+    assert [t.label for t in at.tabs] == ["영상 업로드", "실시간 웹캠"]
+    assert at.button(key="live_stop").disabled  # 시작 전에는 멈춤 불가
+
+    # 새로 학습하면 새로고침만으로 목록 맨 위에 나타난다
+    make_exp(tmp_path / "experiments", "20261205_0900_mobilenet_final", model="mobilenet_v3_small")
+    at.button(key="refresh_models").click().run()
+    assert at.selectbox(key="model").options[0] == "20261205_0900_mobilenet_final"
+
+
+def test_demo_live_camera_error_resets(tmp_path, monkeypatch):
+    import facecheck.face
+    import facecheck.recorder
+    from test_inference import FakeDetector, make_exp
+
+    def no_camera(*a, **k):
+        raise facecheck.recorder.CameraError("카메라를 열 수 없습니다.")
+
+    make_exp(tmp_path / "experiments", "x_final")
+    monkeypatch.setattr(facecheck.face, "FaceDetector", lambda *a, **k: FakeDetector(1))
+    monkeypatch.setattr(facecheck.recorder, "open_camera", no_camera)
+    at = _demo(tmp_path, monkeypatch)
+    at.button(key="live_start").click().run()
+    assert not at.exception
+    assert any("카메라" in e.value for e in at.error)
+    assert at.session_state["live_running"] is False
 
 
 # ---------- 상태 칩 ----------
@@ -167,3 +211,39 @@ def test_main_stops_when_exposed_to_network(monkeypatch, tmp_path):
 def test_main_runs_on_localhost(monkeypatch, tmp_path):
     at = _main_with_address(monkeypatch, tmp_path, "localhost")
     assert not at.exception and not at.error
+
+
+def test_demo_live_loop_with_fake_camera(tmp_path, monkeypatch):
+    # 가짜 카메라가 3장을 주고 끊기면: 3장을 판정해 결과를 남기고, 실행 상태를 끄고, 카메라를 놓는다
+    import numpy as np
+
+    import facecheck.face
+    import facecheck.recorder
+    from test_inference import FakeDetector, make_exp
+
+    released = []
+
+    class FakeCam:
+        def __init__(self):
+            self.n = 0
+
+        def read(self):
+            self.n += 1
+            if self.n > 3:
+                return False, None
+            return True, np.full((120, 160, 3), 100, np.uint8)
+
+        def release(self):
+            released.append(True)
+
+    make_exp(tmp_path / "experiments", "x_final")
+    monkeypatch.setattr(facecheck.face, "FaceDetector", lambda *a, **k: FakeDetector(1))
+    monkeypatch.setattr(facecheck.recorder, "open_camera", lambda *a, **k: FakeCam())
+    at = _demo(tmp_path, monkeypatch)
+    at.button(key="live_start").click().run()
+    assert not at.exception
+    assert released == [True]
+    assert at.session_state["live_running"] is False
+    res = at.session_state["live_result"]
+    assert len(res["ps"]) == 3 and res["nf"] == [1, 1, 1]
+    assert at.success or at.error  # 최종 판정 상자 (Real 통과 또는 Spoof 차단)
