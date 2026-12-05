@@ -146,8 +146,9 @@ def test_existing_person_ids(tmp_path):
 
 def test_is_close_face():
     from facecheck.collect import CLOSE_FACE_RATIO, is_close_face
-    assert CLOSE_FACE_RATIO == 0.35  # 데모의 '너무 가까움' 기준과 같다 (학습 진짜 90%가 이보다 작음)
-    assert is_close_face(460, 1280) and not is_close_face(400, 1280)
+    assert CLOSE_FACE_RATIO == 0.22  # 위조가 몰린 20~30% 구간 (30% 넘으면 검출이 잘 안 됨)
+    assert is_close_face(430, 1920) and not is_close_face(400, 1920)  # 해상도와 무관하게 비율로
+    assert is_close_face(290, 1280) and not is_close_face(270, 1280)
 
 
 # ---------- meta.json ----------

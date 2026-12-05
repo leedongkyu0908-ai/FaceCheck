@@ -163,7 +163,9 @@ def load_checklist(path: Path, section: str = "items") -> list[ChecklistItem]:
 
 
 # ---------- 보강 촬영 (이슈 #20) ----------
-CLOSE_FACE_RATIO = 0.35  # 얼굴 너비 / 화면 너비. 데모의 '너무 가까움' 기준과 같다 (학습 진짜 90%가 이보다 작음)
+# 얼굴 너비 / 화면 너비. 위조는 20~30%에 몰려 있는데(중앙값 25.8%) 이 구간에 진짜가 부족하다.
+# 30%를 넘기면 얼굴 검출이 잘 안 돼서 22% 이상을 목표로 한다 (2026-12-05 실측)
+CLOSE_FACE_RATIO = 0.22
 
 
 def is_close_face(face_w: float, frame_w: int) -> bool:
