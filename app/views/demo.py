@@ -89,7 +89,11 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
                 cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)),
                               BOX_BGR[verdict(p, model.threshold)], 3)
                 close = face_too_close(f, frame.shape[1])  # 가까우면 SPOOF로 치우침 (이슈 #20)
-                render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균",
+                pct = f.w / frame.shape[1] * 100  # 얼굴 너비 / 화면 너비 (수집 앱과 같은 기준)
+                cv2.putText(frame, f"{pct:.0f}%", (int(f.x), max(int(f.y) - 10, 30)),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1.2, BOX_BGR[verdict(p, model.threshold)], 3)
+                render_score(score_slot, p, model.threshold,
+                             f"최근 {len(smoother.buf)}프레임 평균 · 얼굴 크기 {pct:.0f}%",
                              TOO_CLOSE_MSG if close else None)
             else:
                 p = smoother.miss()  # 한두 프레임 놓친 건 평균 유지, 오래 놓치면 초기화
