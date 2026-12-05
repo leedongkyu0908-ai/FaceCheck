@@ -29,6 +29,7 @@ VERDICT_TEXT = {"real": "REAL · 통과", "spoof": "SPOOF · 차단"}
 BOX_BGR = {"idle": (150, 150, 150), "measuring": (254, 98, 15)}  # 대기 회색 / 측정 중 Carbon blue
 CHECK_SECONDS = 4.0  # 페이스 ID처럼 몇 초 모아서 한 번 판정
 CHECK_MIN_FRAMES = 8  # 이보다 얼굴이 적게 잡히면 판정하지 않고 다시 측정
+FACE_LOST_SEC = 1.0  # 얼굴이 이 시간 넘게 안 보이면 판정을 지우고 다음 얼굴을 새로 측정
 
 
 def model_path() -> Path:
@@ -76,11 +77,11 @@ def render_result(slot, res, threshold: float) -> None:
     with slot.container():
         if res is None:
             st.markdown('<p class="fc-verdict fc-verdict--none">대기 중</p>', unsafe_allow_html=True)
-            st.caption(f"'인증 시작'을 누르면 {CHECK_SECONDS:.0f}초 동안 측정한 뒤 판정합니다.")
+            st.caption(f"얼굴이 잡히면 {CHECK_SECONDS:.0f}초 동안 측정한 뒤 판정합니다.")
             return
         if res == "few":
             st.markdown('<p class="fc-verdict fc-verdict--none">다시 측정해 주세요</p>', unsafe_allow_html=True)
-            st.caption("측정하는 동안 얼굴이 거의 잡히지 않았습니다. 얼굴이 화면 가운데에 오게 해 주세요.")
+            st.caption("측정하는 동안 얼굴이 거의 잡히지 않았습니다. 화면 밖으로 잠깐 나갔다가 가운데로 다시 와 주세요.")
             return
         kind = res["verdict"]
         st.markdown(f'<p class="fc-verdict fc-verdict--{kind}">{VERDICT_TEXT[kind]}</p>', unsafe_allow_html=True)
@@ -90,7 +91,13 @@ def render_result(slot, res, threshold: float) -> None:
 
 
 def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> None:
-    """웹캠을 읽어 프레임마다 판정한다. 토글을 끄면 Streamlit이 다시 실행되며 루프가 끝나고 카메라를 놓는다."""
+    """웹캠을 읽다가 얼굴이 잡히면 페이스 ID처럼 CHECK_SECONDS초 측정해 한 번 판정한다.
+
+    판정은 얼굴이 화면을 벗어날 때까지 유지하고, 다시 들어오면 새로 측정한다.
+    버튼 없이 자동으로 도는 이유: 버튼을 누르면 Streamlit이 다시 실행되며 카메라를 닫았다 여는데,
+    이때 OpenCV 카메라 해제가 실패하며 서버가 죽는다.
+    토글을 끄면 Streamlit이 다시 실행되며 루프가 끝나고 카메라를 놓는다.
+    """
     try:
         det = get_detector()
     except Exception as e:
@@ -101,11 +108,10 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
     except CameraError as e:
         st.error(str(e))
         return
-    check: TimedCheck | None = None
-    if st.session_state.pop("check_pending", False):
-        check = TimedCheck(CHECK_SECONDS, CHECK_MIN_FRAMES)  # 첫 프레임이 들어오면 시간 재기 시작
-    else:
-        render_result(score_slot, st.session_state.get("check_result"), model.threshold)
+    check: TimedCheck | None = None  # 측정 중이면 TimedCheck
+    shown = False  # 판정 결과를 보여 주는 중
+    last_face = time.monotonic()
+    render_result(score_slot, None, model.threshold)
     try:
         while True:
             ok, frame = src.read()
@@ -113,31 +119,38 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
                 st.error("카메라에서 화면을 읽지 못했습니다. 다른 앱(줌·팀즈 등)이 카메라를 쓰고 있는지 확인해 주세요.")
                 return
             now = time.monotonic()
-            if check is not None and check.t0 is None:
-                check.start(now)
             faces = det.detect(frame)
             pct = None
             if faces:
+                last_face = now
                 f = faces[0]
                 pct = f.w / frame.shape[1] * 100  # 얼굴 너비 / 화면 너비 (수집 앱과 같은 기준)
-                color = BOX_BGR["measuring"] if check is not None else BOX_BGR["idle"]
+                if check is None and not shown:  # 얼굴이 들어오면 측정 시작
+                    check = TimedCheck(CHECK_SECONDS, CHECK_MIN_FRAMES)
+                    check.start(now)
                 if check is not None:  # 측정 중일 때만 모델을 돌린다
                     check.add(float(model.score([prepare_crop(frame, f, model.crop_scale)])[0]))
+                color = BOX_BGR["measuring"] if check is not None else BOX_BGR["idle"]
                 cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)), color, 3)
                 cv2.putText(frame, f"{pct:.0f}%", (int(f.x), max(int(f.y) - 10, 30)),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.2, color, 3)
+            elif now - last_face > FACE_LOST_SEC and (check is not None or shown):
+                check, shown = None, False  # 얼굴이 떠나면 초기화 → 다음 얼굴은 새로 측정
+                render_result(score_slot, None, model.threshold)
             if check is not None:
                 if check.done(now):
                     res = check.result(model.threshold)
-                    st.session_state["check_result"] = res if res is not None else "few"
-                    render_result(score_slot, st.session_state["check_result"], model.threshold)
-                    check = None
+                    render_result(score_slot, res if res is not None else "few", model.threshold)
+                    check, shown = None, True
                 else:
                     render_measuring(score_slot, check.progress(now), len(check.scores), pct)
             frame_slot.image(frame, channels="BGR", width="stretch")
             time.sleep(0.01)  # 화면 갱신이 밀리지 않게 잠깐 양보
     finally:
-        src.release()
+        try:
+            src.release()
+        except cv2.error:
+            pass  # 다시 실행되며 끊길 때 해제가 실패해도 앱은 계속 돌게
 
 
 def webcam_tab(model):
@@ -148,12 +161,9 @@ def webcam_tab(model):
     left, right = st.columns([3, 2], gap="large")
     with right:
         on = st.toggle("웹캠 켜기", key="webcam_on")
-        if st.button(f"인증 시작 ({CHECK_SECONDS:.0f}초)", key="check_btn", type="primary", disabled=not on):
-            st.session_state["check_pending"] = True
-            st.session_state.pop("check_result", None)
         score_slot = st.empty()
-        st.caption(f"{CHECK_SECONDS:.0f}초 동안 얼굴을 측정해 점수 중앙값으로 한 번 판정합니다. "
-                   "얼굴 하나만 화면에 나오게 해 주세요.")
+        st.caption(f"얼굴이 잡히면 {CHECK_SECONDS:.0f}초 동안 측정해 점수 중앙값으로 한 번 판정합니다. "
+                   "다시 측정하려면 화면 밖으로 잠깐 나갔다 오세요. 얼굴 하나만 화면에 나오게 해 주세요.")
     with left:
         frame_slot = st.empty()
         if not on:
