@@ -126,6 +126,30 @@ def test_load_checklist_default_file():
     assert next(i for i in items if i.kind == "replay").optional
 
 
+def test_load_checklist_topup_section():
+    # 이슈 #20: 가까이 찍은 진짜만 보강하는 모드 → 진짜 한 항목만
+    items = load_checklist(REPO_ROOT / "app" / "collect_config.yaml", section="topup")
+    assert [i.kind for i in items] == ["real"]
+    assert "가까이" in items[0].guide
+
+
+def test_existing_person_ids(tmp_path):
+    from facecheck.collect import existing_person_ids
+    for d, has_video in [("a2", True), ("a10", True), ("a3", False), ("b1", True)]:
+        (tmp_path / d).mkdir()
+        if has_video:
+            (tmp_path / d / "real_s1_a.mp4").write_bytes(b"x")
+    # 영상이 있는 이 촬영자의 인물만, 번호 순
+    assert existing_person_ids(tmp_path, "a") == ["a2", "a10"]
+    assert existing_person_ids(tmp_path / "none", "a") == []
+
+
+def test_is_close_face():
+    from facecheck.collect import CLOSE_FACE_RATIO, is_close_face
+    assert CLOSE_FACE_RATIO == 0.35  # 데모의 '너무 가까움' 기준과 같다 (학습 진짜 90%가 이보다 작음)
+    assert is_close_face(460, 1280) and not is_close_face(400, 1280)
+
+
 # ---------- meta.json ----------
 def test_update_meta_appends_sessions_without_names(tmp_path):
     s = CollectorSettings(code="a")

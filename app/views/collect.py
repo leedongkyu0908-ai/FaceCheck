@@ -19,11 +19,14 @@ sys.path.insert(0, str(_APP.parent / "src"))
 sys.path.insert(0, str(_APP))
 
 from facecheck.collect import (  # noqa: E402
+    CLOSE_FACE_RATIO,
     COLLECTORS,
     MAX_PERSON,
     CollectorSettings,
     checklist_status,
     choose_collector,
+    existing_person_ids,
+    is_close_face,
     load_collector,
     export_zip,
     load_checklist,
@@ -54,6 +57,7 @@ DETECT_EVERY = 3  # 녹화 중 몇 프레임마다 얼굴 검출·미리보기�
 KIND_LABELS = {
     "real": "Real · 진짜 얼굴", "phone": "폰 화면", "print": "컬러 인쇄 사진", "replay": "폰 영상 재생",
 }
+MODE_FULL, MODE_TOPUP = "전체 촬영", "가까이 진짜만 추가"  # 보강 모드: 이슈 #20
 
 
 @st.cache_resource
@@ -70,9 +74,46 @@ def total_minutes(items) -> int:
 
 # ====================== 세션 시작 (안내 + 폼) ======================
 def intro_and_form(s: CollectorSettings) -> None:
+    st.caption("데이터 수집")
+    mode = st.radio("수집 모드", [MODE_FULL, MODE_TOPUP], key="mode", horizontal=True,
+                    help="가까이 진짜만 추가: 이미 찍은 사람의 '아주 가까이 찍은 진짜' 영상만 새 세션으로 보강합니다")
+    if mode == MODE_TOPUP:
+        topup_form(s)
+    else:
+        full_form(s)
+
+
+def topup_form(s: CollectorSettings) -> None:
+    """보강 촬영: 기존 인물을 골라 가까이 찍은 진짜만 새 세션으로 추가 (이슈 #20)."""
+    items = load_checklist(CHECKLIST_PATH, section="topup")
+    st.markdown(f"### 이미 찍은 사람의 '아주 가까이 찍은 진짜' 영상만 추가합니다. 한 사람에 {total_minutes(items)}분쯤 걸립니다.")
+    st.markdown(
+        "- 위조(폰·인쇄)는 카메라에 가까이 대야 인식돼서 얼굴이 크게 찍혔는데, 진짜는 가까이 찍은 영상이 거의 없습니다. "
+        "그래서 모델이 '얼굴이 크면 가짜'로 배웠습니다. **진짜를 가까이 찍어 이 차이를 없앱니다.**\n"
+        f"- 녹화 중 미리보기에 얼굴 크기가 보입니다. **{CLOSE_FACE_RATIO:.0%} 이상**이면 충분히 가깝습니다.\n"
+        "- 처음 찍었을 때와 비슷한 장소·조명에서 찍어 주세요 (새 장소에서만 찍으면 배경을 외워버립니다).\n"
+        "- 데모 리허설용으로 남겨 둔 사람(학습에 넣지 않을 사람)은 찍지 마세요."
+    )
+    people = existing_person_ids(raw_dir(), s.code)
+    c1, _ = st.columns([1, 2])
+    if people:
+        pid = c1.selectbox("인물 ID (이미 찍은 사람)", people, key="topup_person",
+                           help="같은 사람끼리 합쳐진 ID(예: 다른 날 찍은 같은 사람)는 처음 ID를 골라 주세요")
+    else:
+        pid = None
+        st.info("이 노트북에서 찍은 사람이 없습니다. 먼저 '전체 촬영'으로 찍어 주세요.")
+    consent = st.checkbox("촬영 대상자에게 **촬영 동의**를 받았습니다 (수업 프로젝트 학습·평가·발표 용도)", key="consent")
+    if st.button("수집 시작", key="start_session", type="primary", disabled=not consent or not pid):
+        session = next_session(raw_dir(), pid)
+        update_meta(raw_dir(), pid, s, session, True, datetime.now())
+        st.session_state["session"] = {"person_id": pid, "session": session, "mode": "topup"}
+        st.rerun()
+
+
+def full_form(s: CollectorSettings) -> None:
+    """전체 촬영: 새 사람(또는 같은 사람 새 세션)의 촬영 목록 전체."""
     raw = raw_dir()
     items = load_checklist(CHECKLIST_PATH)
-    st.caption("데이터 수집")
     st.markdown(f"### 얼굴 위조 탐지 모델을 학습시키기 위한 영상을 모읍니다. 한 사람에 {total_minutes(items)}분쯤 걸립니다.")
     st.markdown(
         "- 한 자리에서 촬영 목록을 위에서부터 이어서 찍습니다. 항목마다 **녹화 시작**을 누르면 3초 뒤 기록합니다.\n"
@@ -146,6 +187,8 @@ def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None
         st.error(f"얼굴 검출 모델을 준비하지 못했습니다. 첫 녹화 때 인터넷 연결이 필요합니다. ({e})")
         return
     stats = FaceStats()
+    topup = sess.get("mode") == "topup"
+    close: list[bool] = []  # 보강 모드: 얼굴이 잡힌 프레임마다 충분히 가까웠는지
     try:
         src = open_camera(s.camera_index, s.width, s.height)
     except CameraError as e:
@@ -163,7 +206,13 @@ def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None
         faces = det.detect(frame)
         stats.add(len(faces))
         preview.image(draw_faces(frame, faces), channels="BGR", use_container_width=True)
-        status.error(f"● 녹화 중 {i / fps:.0f} / {item.seconds}초 · {face_message(len(faces))}")
+        msg = f"● 녹화 중 {i / fps:.0f} / {item.seconds}초 · {face_message(len(faces))}"
+        if topup and len(faces) == 1:
+            ok = is_close_face(faces[0].w, frame.shape[1])
+            close.append(ok)
+            pct = faces[0].w / frame.shape[1]
+            msg += f" · 얼굴 크기 {pct:.0%} " + ("✓ 충분히 가까움" if ok else f"→ 더 가까이 ({CLOSE_FACE_RATIO:.0%} 이상)")
+        status.error(msg)
 
     try:
         fps = run_countdown(src, COUNTDOWN_SEC, on_countdown)
@@ -175,6 +224,7 @@ def record_item(item, s: CollectorSettings, sess: dict, preview, status) -> None
         src.release()
     st.session_state["last_result"] = {
         "kind": item.kind, "seconds": r.seconds, "ratio": stats.single_ratio, "retake": stats.needs_retake,
+        "close": (sum(close) / len(close) if close else 0.0) if topup else None,
     }
     st.session_state.pop("current_kind", None)  # 다음 미완료 항목으로 자동 이동
     st.rerun()
@@ -186,8 +236,12 @@ def show_last_result() -> None:
         return
     msg = (f"{KIND_LABELS.get(r['kind'], r['kind'])}: 길이 {r['seconds']:.1f}초 · "
            f"얼굴 1개인 프레임 {r['ratio'] * 100:.0f}%")
+    if r.get("close") is not None:
+        msg += f" · 충분히 가까운 프레임 {r['close'] * 100:.0f}%"
     if r["retake"]:
         st.warning(msg + " → **다시 찍기를 권장합니다** (얼굴이 안 보이거나 여러 개인 구간이 많음)")
+    elif r.get("close") is not None and r["close"] < 0.5:
+        st.warning(msg + f" → **더 가까이 다시 찍어 주세요** (얼굴 크기 {CLOSE_FACE_RATIO:.0%} 이상인 구간이 절반은 넘어야 함)")
     else:
         st.success(msg)
 
@@ -204,7 +258,8 @@ def item_note(it) -> str:
 def checklist_view(s: CollectorSettings) -> None:
     sess = st.session_state["session"]
     show_optional = st.session_state.get("show_optional", False)
-    items = [i for i in load_checklist(CHECKLIST_PATH) if show_optional or not i.optional]
+    section = "topup" if sess.get("mode") == "topup" else "items"
+    items = [i for i in load_checklist(CHECKLIST_PATH, section) if show_optional or not i.optional]
     done = checklist_status(raw_dir(), sess["person_id"], items, sess["session"], s.code)
     # 현재 항목: 고른 항목이 없으면 아직 안 찍은 첫 항목 (다 찍었으면 첫 항목)
     if st.session_state.get("current_kind") not in done:
@@ -216,7 +271,7 @@ def checklist_view(s: CollectorSettings) -> None:
     # ---- 왼쪽: 항목 목록 (누르면 선택) ----
     with left:
         st.caption(f"데이터 수집 · 인물 {sess['person_id']}")
-        st.caption(f"세션 {sess['session']}")
+        st.caption(f"세션 {sess['session']}" + (" · 가까이 진짜 보강" if section == "topup" else ""))
         for it in items:
             name = KIND_LABELS.get(it.kind, it.kind)
             if it.kind == cur.kind:
