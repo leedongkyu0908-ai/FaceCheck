@@ -38,6 +38,13 @@ page = st.navigation(
     position="top",
 )
 
+# 데모 탭은 다시 실행돼도 카메라를 열어 둔다(views/demo.py). 다른 탭으로 가면 놓아서 수집 화면이 카메라를 쓸 수 있게
+if page.title != "데모" and (cam := st.session_state.pop("_demo_camera", None)) is not None:
+    try:
+        cam.release()
+    except Exception:
+        pass
+
 # 상태 칩 (촬영자를 아직 고르지 않았으면 '촬영자 선택 필요')
 settings = load_collector(settings_path())
 render_status_bar(status_chips(settings, st.session_state.get("session"), summarize_raw(raw_dir())))
