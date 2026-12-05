@@ -213,6 +213,7 @@ def test_demo_with_model_renders_modes(tmp_path, monkeypatch):
     assert not at.exception and not at.error
     assert [t.label for t in at.tabs] == ["실시간 웹캠", "영상 업로드"]
     assert at.toggle(key="webcam_on").value is False  # 카메라는 사용자가 켤 때만
+    assert at.button(key="check_btn").disabled  # 인증 버튼은 웹캠을 켜야 누를 수 있음
     assert any("0.123" in m.value for m in [*at.markdown, *at.caption])  # 기준점 표시
 
 

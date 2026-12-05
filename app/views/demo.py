@@ -20,15 +20,15 @@ import streamlit as st
 
 from facecheck.collect import CollectorSettings, load_collector, settings_path
 from facecheck.face import REPO_ROOT, FaceDetector
-from facecheck.infer import (TOO_CLOSE_RATIO, ScoreSmoother, analyze_video, face_too_close, load_demo_model,
-                             prepare_crop, verdict)
+from facecheck.infer import (TOO_CLOSE_RATIO, TimedCheck, analyze_video, load_demo_model, prepare_crop,
+                             verdict)
 from facecheck.recorder import CameraError, open_camera
 from ui import bar_html
 
-SMOOTH_N = 10  # 실시간 판정에 쓰는 최근 프레임 수
 VERDICT_TEXT = {"real": "REAL · 통과", "spoof": "SPOOF · 차단"}
-TOO_CLOSE_MSG = "얼굴이 너무 가깝습니다. 조금 떨어져 주세요 (가까우면 SPOOF로 치우칠 수 있음)"
-BOX_BGR = {"real": (72, 161, 36), "spoof": (40, 30, 218)}  # Carbon success / error
+BOX_BGR = {"idle": (150, 150, 150), "measuring": (254, 98, 15)}  # 대기 회색 / 측정 중 Carbon blue
+CHECK_SECONDS = 4.0  # 페이스 ID처럼 몇 초 모아서 한 번 판정
+CHECK_MIN_FRAMES = 8  # 이보다 얼굴이 적게 잡히면 판정하지 않고 다시 측정
 
 
 def model_path() -> Path:
@@ -62,6 +62,33 @@ def render_score(slot, p: float | None, threshold: float, note: str, warn: str |
             st.warning(warn)
 
 
+def render_measuring(slot, progress: float, n: int, pct: float | None) -> None:
+    """측정 중 화면: 진행 막대 + 얼굴 잡힌 프레임 수 + 얼굴 크기."""
+    with slot.container():
+        st.markdown('<p class="fc-verdict fc-verdict--none">측정 중…</p>', unsafe_allow_html=True)
+        st.progress(progress)
+        size = f" · 얼굴 크기 {pct:.0f}%" if pct is not None else " · 얼굴을 찾는 중"
+        st.caption(f"화면을 바라봐 주세요 · 얼굴 {n}프레임{size}")
+
+
+def render_result(slot, res, threshold: float) -> None:
+    """측정이 끝난 뒤 한 번 내린 판정. res: TimedCheck.result() / "few"(얼굴 부족) / None(아직 측정 안 함)."""
+    with slot.container():
+        if res is None:
+            st.markdown('<p class="fc-verdict fc-verdict--none">대기 중</p>', unsafe_allow_html=True)
+            st.caption(f"'인증 시작'을 누르면 {CHECK_SECONDS:.0f}초 동안 측정한 뒤 판정합니다.")
+            return
+        if res == "few":
+            st.markdown('<p class="fc-verdict fc-verdict--none">다시 측정해 주세요</p>', unsafe_allow_html=True)
+            st.caption("측정하는 동안 얼굴이 거의 잡히지 않았습니다. 얼굴이 화면 가운데에 오게 해 주세요.")
+            return
+        kind = res["verdict"]
+        st.markdown(f'<p class="fc-verdict fc-verdict--{kind}">{VERDICT_TEXT[kind]}</p>', unsafe_allow_html=True)
+        st.markdown(bar_html(res["p_spoof"], threshold), unsafe_allow_html=True)
+        st.caption(f"{CHECK_SECONDS:.0f}초 · 얼굴 {res['n']}프레임 · spoof 점수 중앙값 {res['p_spoof']:.3f} · "
+                   f"기준점 {threshold:.3f} · SPOOF 쪽 프레임 {res['spoof_frac'] * 100:.0f}%")
+
+
 def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> None:
     """웹캠을 읽어 프레임마다 판정한다. 토글을 끄면 Streamlit이 다시 실행되며 루프가 끝나고 카메라를 놓는다."""
     try:
@@ -74,30 +101,39 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
     except CameraError as e:
         st.error(str(e))
         return
-    smoother = ScoreSmoother(SMOOTH_N)
+    check: TimedCheck | None = None
+    if st.session_state.pop("check_pending", False):
+        check = TimedCheck(CHECK_SECONDS, CHECK_MIN_FRAMES)  # 첫 프레임이 들어오면 시간 재기 시작
+    else:
+        render_result(score_slot, st.session_state.get("check_result"), model.threshold)
     try:
         while True:
             ok, frame = src.read()
             if not ok or frame is None:
                 st.error("카메라에서 화면을 읽지 못했습니다. 다른 앱(줌·팀즈 등)이 카메라를 쓰고 있는지 확인해 주세요.")
                 return
+            now = time.monotonic()
+            if check is not None and check.t0 is None:
+                check.start(now)
             faces = det.detect(frame)
+            pct = None
             if faces:
-                p_now = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0])
-                p = smoother.add(p_now)
                 f = faces[0]
-                cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)),
-                              BOX_BGR[verdict(p, model.threshold)], 3)
-                close = face_too_close(f, frame.shape[1])  # 가까우면 SPOOF로 치우침 (이슈 #20)
                 pct = f.w / frame.shape[1] * 100  # 얼굴 너비 / 화면 너비 (수집 앱과 같은 기준)
+                color = BOX_BGR["measuring"] if check is not None else BOX_BGR["idle"]
+                if check is not None:  # 측정 중일 때만 모델을 돌린다
+                    check.add(float(model.score([prepare_crop(frame, f, model.crop_scale)])[0]))
+                cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)), color, 3)
                 cv2.putText(frame, f"{pct:.0f}%", (int(f.x), max(int(f.y) - 10, 30)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 1.2, BOX_BGR[verdict(p, model.threshold)], 3)
-                render_score(score_slot, p, model.threshold,
-                             f"최근 {len(smoother.buf)}프레임 평균 · 얼굴 크기 {pct:.0f}%",
-                             TOO_CLOSE_MSG if close else None)
-            else:
-                p = smoother.miss()  # 한두 프레임 놓친 건 평균 유지, 오래 놓치면 초기화
-                render_score(score_slot, p, model.threshold, f"최근 {len(smoother.buf)}프레임 평균")
+                            cv2.FONT_HERSHEY_SIMPLEX, 1.2, color, 3)
+            if check is not None:
+                if check.done(now):
+                    res = check.result(model.threshold)
+                    st.session_state["check_result"] = res if res is not None else "few"
+                    render_result(score_slot, st.session_state["check_result"], model.threshold)
+                    check = None
+                else:
+                    render_measuring(score_slot, check.progress(now), len(check.scores), pct)
             frame_slot.image(frame, channels="BGR", width="stretch")
             time.sleep(0.01)  # 화면 갱신이 밀리지 않게 잠깐 양보
     finally:
@@ -112,8 +148,12 @@ def webcam_tab(model):
     left, right = st.columns([3, 2], gap="large")
     with right:
         on = st.toggle("웹캠 켜기", key="webcam_on")
+        if st.button(f"인증 시작 ({CHECK_SECONDS:.0f}초)", key="check_btn", type="primary", disabled=not on):
+            st.session_state["check_pending"] = True
+            st.session_state.pop("check_result", None)
         score_slot = st.empty()
-        st.caption(f"최근 {SMOOTH_N}프레임 평균으로 판정합니다. 얼굴 하나만 화면에 나오게 해 주세요.")
+        st.caption(f"{CHECK_SECONDS:.0f}초 동안 얼굴을 측정해 점수 중앙값으로 한 번 판정합니다. "
+                   "얼굴 하나만 화면에 나오게 해 주세요.")
     with left:
         frame_slot = st.empty()
         if not on:
