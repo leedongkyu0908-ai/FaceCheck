@@ -156,9 +156,29 @@ class ChecklistItem:
     optional: bool = False
 
 
-def load_checklist(path: Path) -> list[ChecklistItem]:
+def load_checklist(path: Path, section: str = "items") -> list[ChecklistItem]:
+    """촬영 목록. section="items"는 전체 촬영, "topup"은 가까이 찍은 진짜만 보강하는 모드 (이슈 #20)."""
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-    return [ChecklistItem(**item) for item in data.get("items", [])]
+    return [ChecklistItem(**item) for item in data.get(section, [])]
+
+
+# ---------- 보강 촬영 (이슈 #20) ----------
+# 얼굴 너비 / 화면 너비. 위조는 20~30%에 몰려 있는데(중앙값 25.8%) 이 구간에 진짜가 부족하다.
+# 30%를 넘기면 얼굴 검출이 잘 안 돼서 22% 이상을 목표로 한다 (2026-12-05 실측)
+CLOSE_FACE_RATIO = 0.22
+
+
+def is_close_face(face_w: float, frame_w: int) -> bool:
+    """보강 촬영 목표만큼 가까운지 (위조처럼 얼굴이 크게 찍혔는지)."""
+    return face_w / frame_w >= CLOSE_FACE_RATIO
+
+
+def existing_person_ids(raw: Path, code: str) -> list[str]:
+    """완성 영상이 있는 이 촬영자의 인물 ID (번호 순). 보강 촬영은 기존 인물에 새 세션을 추가한다."""
+    pattern = re.compile(rf"^{re.escape(code)}([1-9]\d*)$")
+    found = [(int(m.group(1)), d.name) for d in (Path(raw).iterdir() if Path(raw).exists() else [])
+             if d.is_dir() and (m := pattern.match(d.name)) and _videos(d)]
+    return [name for _, name in sorted(found)]
 
 
 def checklist_status(raw: Path, person_id: str, items: list[ChecklistItem],

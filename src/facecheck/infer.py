@@ -35,6 +35,14 @@ def bar_position(p_spoof: float, threshold: float) -> float:
     return 0.5 + 0.5 * (p - threshold) / (1 - threshold) if threshold < 1 else 1.0
 
 
+TOO_CLOSE_RATIO = 0.35  # 학습 데이터 진짜 얼굴 90%가 화면 너비의 약 33.5%(1280px 중 429px) 이하
+
+
+def face_too_close(face: FaceBox, frame_w: int, max_ratio: float = TOO_CLOSE_RATIO) -> bool:
+    """얼굴이 학습 데이터의 진짜 얼굴보다 크게 찍혔는지 (가까우면 모델이 SPOOF 쪽으로 치우침, 이슈 #20)."""
+    return face.w / frame_w > max_ratio
+
+
 def verdict(p_spoof: float, threshold: float) -> str:
     """학습 지표와 같은 규칙: p >= 기준점이면 spoof."""
     return "spoof" if p_spoof >= threshold else "real"
@@ -67,6 +75,42 @@ class ScoreSmoother:
     def reset(self) -> None:
         self.buf.clear()
         self.misses = 0
+
+
+class TimedCheck:
+    """페이스 ID처럼 정해진 시간(초) 동안 점수를 모은 뒤 한 번 판정한다.
+
+    계속 띄워 두면 잠깐 튄 프레임 때문에 판정이 흔들리므로, 구간 점수의 중앙값으로 결정한다.
+    """
+
+    def __init__(self, seconds: float = 4.0, min_frames: int = 10):
+        self.seconds = seconds
+        self.min_frames = min_frames
+        self.t0: float | None = None
+        self.scores: list[float] = []
+
+    def start(self, now: float) -> None:
+        self.t0 = now
+        self.scores = []
+
+    def add(self, p: float) -> None:
+        self.scores.append(float(p))
+
+    def progress(self, now: float) -> float:
+        """진행률 0~1."""
+        return 0.0 if self.t0 is None else min(max((now - self.t0) / self.seconds, 0.0), 1.0)
+
+    def done(self, now: float) -> bool:
+        return self.t0 is not None and now - self.t0 >= self.seconds
+
+    def result(self, threshold: float) -> dict | None:
+        """판정 결과. 얼굴이 잡힌 프레임이 min_frames 미만이면 None (다시 측정)."""
+        if len(self.scores) < self.min_frames:
+            return None
+        s = np.asarray(self.scores)
+        med = float(np.median(s))
+        return {"verdict": verdict(med, threshold), "p_spoof": med, "n": len(s),
+                "spoof_frac": float((s >= threshold).mean())}
 
 
 def prepare_crop(frame_bgr: np.ndarray, face: FaceBox, crop_scale: float, size: int = CROP_SIZE) -> Image.Image:
@@ -117,7 +161,10 @@ def load_demo_model(path: Path) -> DemoModel:
 
 
 def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> pd.DataFrame:
-    """영상에서 초당 fps장을 뽑아 프레임별 spoof 점수를 낸다. 얼굴이 없으면 p_spoof는 NaN."""
+    """영상에서 초당 fps장을 뽑아 프레임별 spoof 점수를 낸다. 얼굴이 없으면 p_spoof는 NaN.
+
+    face_ratio = 얼굴 너비 / 화면 너비 (너무 가까운 프레임 안내용, TOO_CLOSE_RATIO 참고)
+    """
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise ValueError(f"영상을 열 수 없습니다: {path}")
@@ -136,7 +183,8 @@ def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> p
                 continue
             faces = detector.detect(frame)
             p = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0]) if faces else float("nan")
-            rows.append({"time_sec": idx / vfps, "p_spoof": p, "n_faces": len(faces)})
+            ratio = faces[0].w / frame.shape[1] if faces else float("nan")
+            rows.append({"time_sec": idx / vfps, "p_spoof": p, "n_faces": len(faces), "face_ratio": ratio})
     finally:
         cap.release()
-    return pd.DataFrame(rows, columns=["time_sec", "p_spoof", "n_faces"])
+    return pd.DataFrame(rows, columns=["time_sec", "p_spoof", "n_faces", "face_ratio"])

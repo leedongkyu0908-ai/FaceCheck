@@ -103,6 +103,28 @@ def test_detector_failure_shows_error_without_opening_camera(tmp_path, monkeypat
     assert any("검출 모델" in e.value for e in at.error)
 
 
+def test_topup_mode_records_close_real_for_existing_person(tmp_path, monkeypatch):
+    # 이슈 #20: 기존 인물을 골라 새 세션으로 '가까이 진짜'만 찍는다
+    d = tmp_path / "raw" / "a2"
+    d.mkdir(parents=True)
+    (d / "real_s1_a.mp4").write_bytes(b"x")
+    at = _collect(tmp_path, monkeypatch)
+    at.radio(key="mode").set_value("가까이 진짜만 추가").run()
+    assert at.selectbox(key="topup_person").options == ["a2"]
+    _start_session(at)
+    assert not at.exception
+    assert at.session_state["session"] == {"person_id": "a2", "session": "s2", "mode": "topup"}
+    assert [b.key for b in at.button if b.key and b.key.startswith("pick_")] == ["pick_real"]
+    assert any("가까이" in m.value for m in at.markdown)
+
+
+def test_topup_mode_without_people_blocks_start(tmp_path, monkeypatch):
+    at = _collect(tmp_path, monkeypatch)
+    at.radio(key="mode").set_value("가까이 진짜만 추가").run()
+    assert not at.exception
+    assert at.button(key="start_session").disabled
+
+
 # ---------- 촬영 화면 (3단: 목록 / 미리보기 / 다음 촬영) ----------
 def _with_real_done(tmp_path):
     d = tmp_path / "raw" / "a1"
@@ -191,6 +213,7 @@ def test_demo_with_model_renders_modes(tmp_path, monkeypatch):
     assert not at.exception and not at.error
     assert [t.label for t in at.tabs] == ["실시간 웹캠", "영상 업로드"]
     assert at.toggle(key="webcam_on").value is False  # 카메라는 사용자가 켤 때만
+    assert at.button(key="remeasure").disabled  # 다시 측정은 웹캠을 켜야 누를 수 있음
     assert any("0.123" in m.value for m in [*at.markdown, *at.caption])  # 기준점 표시
 
 
@@ -198,3 +221,11 @@ def test_bar_html_marks_position():
     from ui import bar_html
     html = bar_html(0.0615, 0.123)
     assert "left: 25.0%" in html and "REAL" in html and "SPOOF" in html
+
+
+def test_demo_threshold_override_from_env(tmp_path, monkeypatch):
+    # 재학습 없이 데모 기준점만 바꿔 볼 수 있다 (가까운 진짜가 SPOOF로 뜰 때)
+    monkeypatch.setenv("FACECHECK_DEMO_THRESHOLD", "0.7")
+    at = _demo(tmp_path, monkeypatch, with_model=True)
+    assert not at.exception and not at.error
+    assert any("0.700 (직접 지정)" in m.value for m in [*at.markdown, *at.caption])
