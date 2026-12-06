@@ -20,7 +20,7 @@ FaceCheck/
 ├─ experiments/    # 실험 config + 결과 기록 (실험 1개 = 폴더 1개)
 ├─ tests/          # 단위 테스트 (pytest)
 ├─ docs/           # devlog(진행 기록) · 설계 문서(specs/plans)
-├─ ppt/            # 기획서 (pptx / pdf)
+├─ ppt/            # 기획서 (pptx / pdf) · 최종 발표 자료
 ├─ data/           # 얼굴 영상·크롭 (git 제외, README만 커밋)
 └─ models/         # YuNet 검출기 · 데모 모델 .pt (git 제외)
 ```
@@ -45,12 +45,14 @@ FaceCheck/
                         ↓
 [④ 기준점·분석] python scripts/rescore.py experiments/<폴더>     ← threshold.py (교차 검증 EER 기준점)
                  python scripts/analyze_size.py ...              ← analysis.py (얼굴 크기별 오류 = 지름길 점검)
+                 python scripts/gradcam.py experiments/<폴더>    ← gradcam.py (판단 근거 평균 히트맵, 얼굴 박스 안 비율)
                         ↓
 [⑤ 데모 모델]   python scripts/train_final.py --config ... --threshold-from experiments/<폴더>
                  전체 인물로 다시 학습 → models/demo_mobilenet_v3.pt (가중치 + 기준점 + 입력 설정)
                         ↓
 [⑥ 데모]        streamlit run app/main.py → '데모' 탭
                  app/views/demo.py ← src/facecheck/infer.py (학습과 같은 크롭 → 점수 → 10프레임 평균 → REAL/SPOOF)
+                                   ← src/facecheck/gradcam.py (판단 근거 히트맵 오버레이)
                  실시간 웹캠 탭 / 영상 업로드 탭
 ```
 
@@ -82,7 +84,7 @@ FaceCheck/
 | `assets/logo.svg` | 로고 |
 | `collect_config.yaml` | 촬영 목록 (Real 60초 → 폰 30초 → 인쇄 30초, 선택: replay) + 보강 촬영(가까이 진짜) 목록 |
 | `views/collect.py` | 데이터 수집 화면: 촬영자(a/b) 선택 → 인물 ID·동의 → 항목별 녹화(얼굴 수 경고) → zip 내보내기 |
-| `views/demo.py` | 데모 화면: 실시간 웹캠(얼굴 박스 + 10프레임 평균) / 영상 업로드(프레임별 점수 그래프 + 평균 판정) |
+| `views/demo.py` | 데모 화면: 실시간 웹캠(얼굴 박스 + 10프레임 평균 + Grad-CAM 토글) / 영상 업로드(점수 그래프 + 평균 판정 + 대표 프레임 Grad-CAM) |
 
 ### 3-3. `src/facecheck/` — 공용 로직 (파이프라인 순서)
 
@@ -99,6 +101,7 @@ FaceCheck/
 | ③ | `metrics.py` | Accuracy, F1, AUC, **APCER(공격 종류별)·BPCER·ACER** (ISO/IEC 30107-3 방식) |
 | ④ | `threshold.py` | 교차 검증 기준점: 테스트 인물을 뺀 나머지 점수로 정한 EER 지점으로 재채점 |
 | ④ | `analysis.py` | 진짜 얼굴의 얼굴 크기별 거부율 — "가까우면 위조" 지름길 점검 |
+| ④⑥ | `gradcam.py` | Grad-CAM: 모델 3종 대상 층, 판정 쪽 근거 히트맵, 얼굴 박스 안 비율, 오버레이 |
 | ⑥ | `infer.py` | 데모 추론: 학습과 같은 크롭(1.5배·256px·JPEG95·224px), 점수 평활(10프레임), 너무 가까움 경고, 영상 분석 |
 
 ### 3-4. `scripts/` — 실행 진입점
@@ -109,6 +112,7 @@ FaceCheck/
 | ③ | `train.py` | config 하나로 LOPO 학습·평가 전체 실행 (Windows 절전 방지 포함) |
 | ④ | `rescore.py` | 끝난 실험을 교차 검증 기준점으로 다시 채점, 데모용 기준점 출력 |
 | ④ | `analyze_size.py` | 얼굴 너비 구간별 BPCER 표 |
+| ④ | `gradcam.py` | LOPO fold 가중치로 테스트 인물 크롭 분석 → 종류별 평균 히트맵·json (얼굴 미포함) |
 | ⑤ | `train_final.py` | 전체 인물로 데모 모델 학습 → `models/demo_<config>.pt` |
 | - | `setup_github.sh` | 라벨·마일스톤 등 GitHub 초기 설정 |
 
@@ -128,7 +132,7 @@ FaceCheck/
 
 ### 3-6. `tests/` — 단위 테스트
 
-`test_preprocess` · `test_collect` · `test_recorder` · `test_splits` · `test_data` · `test_models` · `test_metrics` · `test_threshold` · `test_experiment` · `test_analysis` · `test_infer` · `test_app_smoke` (앱 화면 스모크 테스트)
+`test_preprocess` · `test_collect` · `test_recorder` · `test_splits` · `test_data` · `test_models` · `test_metrics` · `test_threshold` · `test_experiment` · `test_analysis` · `test_infer` · `test_gradcam` · `test_app_smoke` (앱 화면 스모크 테스트) — 총 125개
 
 ### 3-7. `docs/`, `ppt/`, `data/`
 
@@ -137,7 +141,7 @@ FaceCheck/
 | `docs/devlog.md` | PR 머지마다 한 줄 기록 (발표 근거 자료) |
 | `docs/superpowers/specs/` | 설계 문서: 수집 앱(12/02) → 학습 파이프라인(12/03) → 데모 추론(12/05) |
 | `docs/superpowers/plans/` | 위 설계별 구현 계획 |
-| `ppt/` | 프로젝트 기획서 (pptx, pdf) |
+| `ppt/` | 프로젝트 기획서 (pptx, pdf), 최종 발표 자료 `7조_FaceCheck_최종발표.pptx` |
 | `data/README.md` | 데이터 배치 규칙, 익명 ID(a1… / b1…), 파일명 규칙, 개인정보 주의 |
 
 ---
@@ -154,3 +158,4 @@ FaceCheck/
 | 12/04 | 실험 4종 | MobileNetV3 · ResNet18 · 자체 CNN · 폰만 학습 + 교차 검증 기준점 |
 | 12/05 | 데모 | `train_final`, 데모 추론·화면(실시간 웹캠·영상 업로드) (#18, #19) |
 | 12/05~06 | 지름길 대응 | 얼굴 크기 증강 실험, 너무 가까움 경고, 가까이 진짜 보강 촬영 모드 (#20) |
+| 12/07 | 판단 근거 · 마무리 | Grad-CAM(데모 오버레이·평균 히트맵), README 결과·팀원·한계, 최종 발표 (일정 12/14 → 12/7) |

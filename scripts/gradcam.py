@@ -50,19 +50,19 @@ def parse_args() -> argparse.Namespace:
 
 def plot_mean(means: dict[str, np.ndarray], ratios: dict[str, float], base: float, crop_scale: float,
               path: Path) -> None:
-    """종류별 평균 히트맵 한 줄 + 가운데 얼굴 박스 점선."""
+    """종류별 평균 히트맵 한 줄 + 가운데 얼굴 박스 점선 (제목: 종류 · 얼굴 박스 안 비율)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
-    fig, axes = plt.subplots(1, len(means), figsize=(3.6 * len(means), 3.9), squeeze=False)
+    fig, axes = plt.subplots(1, len(means), figsize=(3.6 * len(means), 3.8), squeeze=False)
     for ax, (g, cam) in zip(axes[0], means.items()):
         h, w = cam.shape
         ax.imshow(cam, cmap="jet", vmin=0, vmax=1)
         fw, fh = w / crop_scale, h / crop_scale
         ax.add_patch(Rectangle(((w - fw) / 2, (h - fh) / 2), fw, fh, fill=False, ec="white", ls="--", lw=1.5))
-        ax.set_title(f"{GROUPS.get(g, g)}\ninside face box {ratios[g]:.0%} (uniform {base:.0%})", fontsize=10)
+        ax.set_title(f"{GROUPS.get(g, g)} · face box {ratios[g]:.0%}", fontsize=13)
         ax.axis("off")
     fig.tight_layout()
     fig.savefig(path, dpi=150)
