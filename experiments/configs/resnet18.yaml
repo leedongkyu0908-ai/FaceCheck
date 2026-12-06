@@ -1,0 +1,14 @@
+name: resnet18
+# 공통: 사람 단위 LOPO, 같은 사람 ID 묶음(merge_people), 크롭 1.5배, 224px
+data:
+  index: data/crops/index.csv
+  crops_root: data/crops
+  crop_scale: 1.5
+  input_size: 224
+  merge_people: [[a1, a4], [b1, b2, b3, b4, b5, b6, b7, b8]]
+  exclude_multi_face: true
+  val_ratio: 0.2
+  train_attacks: null
+model: {name: resnet18, pretrained: true, finetune: full}
+train: {epochs: 10, batch_size: 32, lr: 3.0e-4, weight_decay: 1.0e-4, seed: 42, num_workers: 0}
+augment: {color_jitter: true, blur: false, jpeg: false}

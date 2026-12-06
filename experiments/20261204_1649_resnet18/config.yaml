@@ -1,0 +1,36 @@
+name: resnet18
+data:
+  index: data/crops/index.csv
+  crops_root: data/crops
+  crop_scale: 1.5
+  input_size: 224
+  merge_people:
+  - - a1
+    - a4
+  - - b1
+    - b2
+    - b3
+    - b4
+    - b5
+    - b6
+    - b7
+    - b8
+  exclude_multi_face: true
+  train_attacks: null
+  val_ratio: 0.2
+model:
+  name: resnet18
+  pretrained: true
+  finetune: full
+train:
+  epochs: 10
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  seed: 42
+  num_workers: 0
+  num_threads: null
+augment:
+  color_jitter: true
+  blur: false
+  jpeg: false
