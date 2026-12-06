@@ -25,13 +25,13 @@ import cv2
 
 # src/ 를 import 경로에 추가 (설치 없이 실행 가능하도록)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from facecheck.face import FaceDetector, crop_face  # noqa: E402
+from facecheck.face import FaceDetector, crop_face, face_brightness  # noqa: E402
 from facecheck.preprocess import FrameSampler, parse_video_name  # noqa: E402
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 INDEX_COLUMNS = [
-    "rel_path", "person_id", "label", "y", "attack", "place", "light", "extra",
-    "video", "frame_idx", "time_sec", "n_faces", "score", "x", "y0", "w", "h", "clipped",
+    "rel_path", "person_id", "label", "y", "attack", "session", "extra",
+    "video", "frame_idx", "time_sec", "n_faces", "score", "brightness", "x", "y0", "w", "h", "clipped",
 ]
 
 
@@ -103,10 +103,11 @@ def process_video(video: Path, person_id: str, det: FaceDetector, args: argparse
         writer.writerow({
             "rel_path": (rel_dir / name).as_posix(),
             "person_id": person_id, "label": meta.label, "y": meta.y, "attack": meta.attack,
-            "place": meta.place, "light": meta.light, "extra": meta.extra,
+            "session": meta.session, "extra": meta.extra,
             "video": video.name, "frame_idx": idx,
             "time_sec": round(idx / fps, 3) if fps > 0 else "",
             "n_faces": len(faces), "score": round(face.score, 4),
+            "brightness": round(face_brightness(frame, face), 1),  # 조명 분석용 (모델 입력 금지: 폰 화면은 스스로 빛나 클래스별 분포가 다름)
             "x": round(face.x), "y0": round(face.y), "w": round(face.w), "h": round(face.h),
             "clipped": int(any_clipped),
         })

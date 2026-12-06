@@ -1,8 +1,9 @@
 """FaceCheck 로컬 웹앱 진입점.
 
-실행: streamlit run app/main.py
-- 📹 데이터 수집: 촬영 목록을 따라 웹캠 영상을 녹화해 data/raw에 저장, zip 내보내기
-- 🔍 데모: 모델 준비 후 추가 (영상 업로드 / 실시간 웹캠 판정)
+실행: 저장소 루트에서 streamlit run app/main.py
+- 상단 탭: 데이터 수집 / 데모(준비 중)
+- 오른쪽 위 상태 칩: 촬영자, 진행 중인 세션, 저장 현황
+화면 규칙은 DESIGN.md.
 """
 
 import sys
@@ -10,8 +11,13 @@ from pathlib import Path
 
 import streamlit as st
 
-# src/ 를 import 경로에 추가 (설치 없이 facecheck 패키지 사용)
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# src/ 와 app/ 를 import 경로에 추가 (설치 없이 facecheck 패키지·ui 모듈 사용)
+_APP = Path(__file__).resolve().parent
+sys.path.insert(0, str(_APP.parent / "src"))
+sys.path.insert(0, str(_APP))
+
+from facecheck.collect import load_collector, raw_dir, settings_path, summarize_raw  # noqa: E402
+from ui import inject_css, render_status_bar, status_chips  # noqa: E402
 
 st.set_page_config(page_title="FaceCheck", page_icon="🙂", layout="wide")
 
@@ -22,8 +28,17 @@ if st.get_option("server.address") not in ("localhost", "127.0.0.1"):
              "`streamlit run app/main.py` 로 실행하거나 `--server.address localhost` 를 붙여 주세요.")
     st.stop()
 
-pages = [
-    st.Page("views/collect.py", title="데이터 수집", icon="📹", default=True),
-    st.Page("views/demo.py", title="데모 (준비 중)", icon="🔍"),
-]
-st.navigation(pages).run()
+inject_css()
+st.logo(str(_APP / "assets" / "logo.svg"), size="large")
+page = st.navigation(
+    [
+        st.Page("views/collect.py", title="데이터 수집", default=True),
+        st.Page("views/demo.py", title="데모 (준비 중)"),
+    ],
+    position="top",
+)
+
+# 상태 칩 (촬영자를 아직 고르지 않았으면 '촬영자 선택 필요')
+settings = load_collector(settings_path())
+render_status_bar(status_chips(settings, st.session_state.get("session"), summarize_raw(raw_dir())))
+page.run()

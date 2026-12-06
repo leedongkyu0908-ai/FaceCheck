@@ -1,62 +1,89 @@
-"""Streamlit 화면이 오류 없이 그려지는지 확인 (카메라는 열지 않음)."""
+"""Streamlit 화면 동작 테스트 (카메라는 열지 않음)."""
+
+import sys
 
 from streamlit.testing.v1 import AppTest
 
+from facecheck.collect import CollectorSettings, RawSummary, load_collector, save_settings
 from facecheck.face import REPO_ROOT
 
 APP = REPO_ROOT / "app"
+sys.path.insert(0, str(APP))  # app/ui.py import용
+from ui import status_chips  # noqa: E402
 
 
-def test_collect_page_renders(tmp_path, monkeypatch):
+def _collect(tmp_path, monkeypatch, session=None):
+    """데이터 폴더를 격리하고 촬영자를 a(이동규)로 정한 뒤 수집 화면을 띄운다."""
     monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
-    at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30).run()
-    assert not at.exception
-    # 데이터가 없으면 기본 촬영자 코드 a의 첫 ID
-    assert at.text_input(key="person_id").value == "a01"
+    save_settings(CollectorSettings(code="a"), tmp_path / "collector.yaml")
+    at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30)
+    if session:
+        at.session_state["session"] = session
+    return at.run()
 
 
-def test_collect_session_start_requires_consent(tmp_path, monkeypatch):
-    monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
-    at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30).run()
-    assert at.button(key="start_session").disabled  # 동의 전에는 시작 불가
-    at.text_input(key="new_place").set_value("lab")  # 첫 촬영이라 기존 장소가 없음 → 새로 입력
+def _start_session(at):
     at.checkbox(key="consent").check().run()
     at.button(key="start_session").click().run()
+    return at
+
+
+# ---------- 시작 화면 ----------
+def test_collect_page_renders(tmp_path, monkeypatch):
+    at = _collect(tmp_path, monkeypatch)
     assert not at.exception
-    assert at.session_state["session"]["person_id"] == "a01"
-    assert (tmp_path / "raw" / "a01" / "meta.json").exists()
+    assert at.text_input(key="person_id").value == "a1"
+    assert not at.selectbox  # 장소·조명 입력 없음
+    # 리뷰(#15): 같은 사람이 두 노트북에서 다른 ID를 받으면 누수 → 한 노트북에서만 찍도록 안내
+    assert any("한 노트북에서만" in m.value for m in at.markdown)
 
 
-def test_demo_page_renders():
-    at = AppTest.from_file(str(APP / "views" / "demo.py")).run()
-    assert not at.exception
-
-
-# ---------- 최종 리뷰 #1: 촬영자 코드를 바꾸면 인물 ID도 따라 바뀌어야 함 ----------
-def test_changing_code_updates_person_id(tmp_path, monkeypatch):
+def test_first_run_asks_collector(tmp_path, monkeypatch):
+    # 설정 파일이 없으면 촬영자(이동규 a / 정민수 b)를 고르는 화면만 보인다
     monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
     at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30).run()
-    assert at.text_input(key="person_id").value == "a01"
-    at.text_input(key="set_code").set_value("b")
-    at.text_input(key="set_cam").set_value("ms")
-    at.button(key="save_settings").click().run()
     assert not at.exception
-    assert at.text_input(key="person_id").value == "b01"
+    assert not at.text_input  # 아직 인물 ID 입력 없음
+    at.button(key="choose_b").click().run()
+    assert load_collector(tmp_path / "collector.yaml").code == "b"
+    assert at.text_input(key="person_id").value == "b1"
+
+
+def test_person_id_limit_blocks_start(tmp_path, monkeypatch):
+    (tmp_path / "raw" / "a100").mkdir(parents=True)
+    at = _collect(tmp_path, monkeypatch)
+    assert not at.exception
+    assert any("100" in e.value for e in at.error)
+    assert at.button(key="start_session").disabled
+
+
+def test_session_start_requires_consent(tmp_path, monkeypatch):
+    at = _collect(tmp_path, monkeypatch)
+    assert at.button(key="start_session").disabled  # 동의 전에는 시작 불가
+    _start_session(at)
+    assert not at.exception
+    assert at.session_state["session"] == {"person_id": "a1", "session": "s1"}
+    assert (tmp_path / "raw" / "a1" / "meta.json").exists()
 
 
 def test_session_rejects_other_collector_prefix(tmp_path, monkeypatch):
-    # 촬영자 코드 a인데 b03을 입력하면 세션을 시작하지 않아야 함 (두 노트북 ID 충돌 방지)
-    monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
-    at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30).run()
-    at.text_input(key="person_id").set_value("b03")
-    at.text_input(key="new_place").set_value("lab")
-    at.checkbox(key="consent").check().run()
-    at.button(key="start_session").click().run()
+    at = _collect(tmp_path, monkeypatch)
+    at.text_input(key="person_id").set_value("b3")
+    _start_session(at)
     assert "session" not in at.session_state
     assert at.error and "촬영자 코드" in at.error[0].value
 
 
-# ---------- 최종 리뷰 #3: 검출 모델을 못 내려받으면 카메라를 열지 않고 안내 ----------
+def test_same_person_again_gets_next_session(tmp_path, monkeypatch):
+    d = tmp_path / "raw" / "a1"
+    d.mkdir(parents=True)
+    (d / "real_s1_a.mp4").write_bytes(b"x")
+    at = _collect(tmp_path, monkeypatch)
+    at.text_input(key="person_id").set_value("a1")  # 같은 사람을 한 번 더 촬영
+    _start_session(at)
+    assert at.session_state["session"] == {"person_id": "a1", "session": "s2"}
+
+
 def test_detector_failure_shows_error_without_opening_camera(tmp_path, monkeypatch):
     import urllib.error
 
@@ -69,18 +96,57 @@ def test_detector_failure_shows_error_without_opening_camera(tmp_path, monkeypat
     opened = []
     monkeypatch.setattr(facecheck.face, "FaceDetector", broken_detector)
     monkeypatch.setattr(facecheck.recorder, "open_camera", lambda *a, **k: opened.append(a))
-    monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
-    at = AppTest.from_file(str(APP / "views" / "collect.py"), default_timeout=30).run()
-    at.text_input(key="new_place").set_value("lab")
-    at.checkbox(key="consent").check().run()
-    at.button(key="start_session").click().run()
-    at.button(key="rec_real").click().run()
+    at = _start_session(_collect(tmp_path, monkeypatch))
+    at.button(key="record").click().run()
     assert not at.exception
     assert opened == []
     assert any("검출 모델" in e.value for e in at.error)
 
 
-# ---------- 최종 리뷰 #8: localhost가 아닌 주소로 열리면 앱을 멈춤 ----------
+# ---------- 촬영 화면 (3단: 목록 / 미리보기 / 다음 촬영) ----------
+def _with_real_done(tmp_path):
+    d = tmp_path / "raw" / "a1"
+    d.mkdir(parents=True)
+    (d / "real_s1_a.mp4").write_bytes(b"x")
+    return {"person_id": "a1", "session": "s1"}
+
+
+def test_current_item_is_first_not_done(tmp_path, monkeypatch):
+    at = _collect(tmp_path, monkeypatch, session=_with_real_done(tmp_path))
+    assert not at.exception
+    assert at.session_state["current_kind"] == "phone"
+    assert at.button(key="record").label == "녹화 시작"
+
+
+def test_pick_done_item_offers_retake(tmp_path, monkeypatch):
+    at = _collect(tmp_path, monkeypatch, session=_with_real_done(tmp_path))
+    at.button(key="pick_real").click().run()
+    assert at.session_state["current_kind"] == "real"
+    assert at.button(key="record").label == "다시 찍기 (덮어쓰기)"
+
+
+def test_demo_page_renders():
+    at = AppTest.from_file(str(APP / "views" / "demo.py")).run()
+    assert not at.exception
+
+
+# ---------- 상태 칩 ----------
+def test_status_chips_idle():
+    chips = status_chips(CollectorSettings(code="a"), None, RawSummary(0, 0, 0))
+    assert chips == [("ok", "촬영자 이동규 · a"), ("muted", "저장 0명 · 영상 0개")]
+
+
+def test_status_chips_not_chosen():
+    assert status_chips(None, None, RawSummary(0, 0, 0))[0] == ("warn", "촬영자 선택 필요")
+
+
+def test_status_chips_in_session():
+    sess = {"person_id": "b3", "session": "s1"}
+    chips = status_chips(CollectorSettings(code="b"), sess, RawSummary(2, 9, 1))
+    assert chips == [("ok", "촬영자 정민수 · b"), ("info", "촬영 중 b3 · s1"), ("muted", "저장 2명 · 영상 9개")]
+
+
+# ---------- 메인 (localhost 강제, 상단 탭) ----------
 def _main_with_address(monkeypatch, tmp_path, address):
     import streamlit
 
@@ -92,10 +158,10 @@ def _main_with_address(monkeypatch, tmp_path, address):
 
 
 def test_main_stops_when_exposed_to_network(monkeypatch, tmp_path):
-    at = _main_with_address(monkeypatch, tmp_path, None)  # 설정 파일을 못 읽음 → 0.0.0.0
+    at = _main_with_address(monkeypatch, tmp_path, None)
     assert not at.exception
     assert at.error and "localhost" in at.error[0].value
-    assert not at.title  # 수집 화면을 그리지 않음
+    assert not at.text_input  # 수집 화면을 그리지 않음
 
 
 def test_main_runs_on_localhost(monkeypatch, tmp_path):

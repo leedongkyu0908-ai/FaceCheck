@@ -9,3 +9,4 @@
 | 2026-11-30 | 코딩 에이전트용 CLAUDE.md 추가 (협업·코드·데이터·실험 규칙) | 이동규 | [#6](https://github.com/leedongkyu0908-ai/FaceCheck/pull/6) |
 | 2026-11-30 | 영상 → 얼굴 크롭 프레임 추출 스크립트 (YuNet 검출, 크롭 범위 3종 동시 저장, index.csv, 단위 테스트) | 이동규 | [#8](https://github.com/leedongkyu0908-ai/FaceCheck/pull/8) |
 | 2026-12-02 | Streamlit 앱 뼈대 + 웹 데이터 수집 화면 (촬영 목록 녹화, 얼굴 검출 경고, 인물 ID 자동 부여, zip 내보내기, localhost 전용) | 이동규 | [#13](https://github.com/leedongkyu0908-ai/FaceCheck/pull/13) |
+| 2026-12-03 | 앱 화면을 Carbon 디자인 시스템으로 정리 (DESIGN.md, 라이트·다크 테마) | 이동규 | [#15](https://github.com/leedongkyu0908-ai/FaceCheck/pull/15) |
