@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import threading
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,14 +61,17 @@ class FaceDetector:
             str(ensure_model(model_path)), "", (320, 320), score_threshold, 0.3, 5000
         )
         self._size: tuple[int, int] | None = None
+        # 데모 앱은 검출기 하나를 여러 세션(새로고침·탭 2개)이 같이 쓴다. 동시에 부르면 YuNet이 깨져 서버가 죽음
+        self._lock = threading.Lock()
 
     def detect(self, img_bgr: np.ndarray) -> list[FaceBox]:
         """BGR 이미지에서 얼굴을 찾아 **면적이 큰 순서**로 반환한다."""
         h, w = img_bgr.shape[:2]
-        if self._size != (w, h):
-            self._det.setInputSize((w, h))
-            self._size = (w, h)
-        _, faces = self._det.detect(img_bgr)
+        with self._lock:
+            if self._size != (w, h):
+                self._det.setInputSize((w, h))
+                self._size = (w, h)
+            _, faces = self._det.detect(img_bgr)
         if faces is None:
             return []
         # faces의 각 행: [x, y, w, h, 랜드마크 10개, score]

@@ -147,3 +147,28 @@ def test_face_too_close():
     assert face_too_close(FaceBox(0, 0, 460, 500, 0.9), frame_w=1280) is True
     assert face_too_close(FaceBox(0, 0, 400, 450, 0.9), frame_w=1280) is False
     assert face_too_close(FaceBox(0, 0, 230, 250, 0.9), frame_w=640) is True  # 해상도와 무관하게 비율로
+
+
+def test_timed_check_judges_by_median_after_window():
+    # 페이스 ID처럼 몇 초 모은 뒤 한 번 판정: 잠깐 튄 SPOOF 점수 몇 개로 뒤집히지 않는다
+    from facecheck.infer import TimedCheck
+    c = TimedCheck(seconds=4.0, min_frames=3)
+    c.start(now=100.0)
+    for p in [0.05, 0.9, 0.1, 0.08, 0.95]:
+        c.add(p)
+    assert not c.done(now=103.9)
+    assert c.done(now=104.0)
+    r = c.result(threshold=0.5)
+    assert r["verdict"] == "real"
+    assert r["n"] == 5
+    assert r["p_spoof"] == pytest.approx(0.1)
+    assert r["spoof_frac"] == pytest.approx(0.4)
+
+
+def test_timed_check_too_few_faces_gives_no_verdict():
+    from facecheck.infer import TimedCheck
+    c = TimedCheck(seconds=4.0, min_frames=3)
+    c.start(now=0.0)
+    c.add(0.9)
+    assert c.result(threshold=0.5) is None
+    assert c.progress(now=2.0) == pytest.approx(0.5)

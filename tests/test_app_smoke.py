@@ -213,6 +213,7 @@ def test_demo_with_model_renders_modes(tmp_path, monkeypatch):
     assert not at.exception and not at.error
     assert [t.label for t in at.tabs] == ["실시간 웹캠", "영상 업로드"]
     assert at.toggle(key="webcam_on").value is False  # 카메라는 사용자가 켤 때만
+    assert at.button(key="remeasure").disabled  # 다시 측정은 웹캠을 켜야 누를 수 있음
     assert any("0.123" in m.value for m in [*at.markdown, *at.caption])  # 기준점 표시
 
 
@@ -220,3 +221,11 @@ def test_bar_html_marks_position():
     from ui import bar_html
     html = bar_html(0.0615, 0.123)
     assert "left: 25.0%" in html and "REAL" in html and "SPOOF" in html
+
+
+def test_demo_threshold_override_from_env(tmp_path, monkeypatch):
+    # 재학습 없이 데모 기준점만 바꿔 볼 수 있다 (가까운 진짜가 SPOOF로 뜰 때)
+    monkeypatch.setenv("FACECHECK_DEMO_THRESHOLD", "0.7")
+    at = _demo(tmp_path, monkeypatch, with_model=True)
+    assert not at.exception and not at.error
+    assert any("0.700 (직접 지정)" in m.value for m in [*at.markdown, *at.caption])
