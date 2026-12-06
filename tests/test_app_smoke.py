@@ -125,11 +125,6 @@ def test_pick_done_item_offers_retake(tmp_path, monkeypatch):
     assert at.button(key="record").label == "다시 찍기 (덮어쓰기)"
 
 
-def test_demo_page_renders():
-    at = AppTest.from_file(str(APP / "views" / "demo.py")).run()
-    assert not at.exception
-
-
 # ---------- 상태 칩 ----------
 def test_status_chips_idle():
     chips = status_chips(CollectorSettings(code="a"), None, RawSummary(0, 0, 0))
@@ -167,3 +162,39 @@ def test_main_stops_when_exposed_to_network(monkeypatch, tmp_path):
 def test_main_runs_on_localhost(monkeypatch, tmp_path):
     at = _main_with_address(monkeypatch, tmp_path, "localhost")
     assert not at.exception and not at.error
+
+
+# ---------- 데모 페이지 ----------
+def _demo(tmp_path, monkeypatch, with_model: bool):
+    """데모 모델 경로를 격리해 데모 페이지를 띄운다 (카메라는 켜지 않음)."""
+    import torch
+    from facecheck.models import build_model
+    path = tmp_path / "demo.pt"
+    if with_model:
+        torch.save({"state_dict": build_model("cnn").state_dict(),
+                    "model": {"name": "cnn", "pretrained": False, "finetune": "full"},
+                    "input_size": 32, "crop_scale": 1.5, "threshold": 0.123,
+                    "people": ["p1"], "best_epoch": 1, "config": {}}, path)
+    monkeypatch.setenv("FACECHECK_DEMO_MODEL", str(path))
+    monkeypatch.setenv("FACECHECK_DATA_DIR", str(tmp_path))
+    return AppTest.from_file(str(APP / "views" / "demo.py"), default_timeout=30).run()
+
+
+def test_demo_without_model_shows_train_command(tmp_path, monkeypatch):
+    at = _demo(tmp_path, monkeypatch, with_model=False)
+    assert not at.exception
+    assert any("train_final" in e.value for e in at.error)
+
+
+def test_demo_with_model_renders_modes(tmp_path, monkeypatch):
+    at = _demo(tmp_path, monkeypatch, with_model=True)
+    assert not at.exception and not at.error
+    assert [t.label for t in at.tabs] == ["실시간 웹캠", "영상 업로드"]
+    assert at.toggle(key="webcam_on").value is False  # 카메라는 사용자가 켤 때만
+    assert any("0.123" in m.value for m in [*at.markdown, *at.caption])  # 기준점 표시
+
+
+def test_bar_html_marks_position():
+    from ui import bar_html
+    html = bar_html(0.0615, 0.123)
+    assert "left: 25.0%" in html and "REAL" in html and "SPOOF" in html
