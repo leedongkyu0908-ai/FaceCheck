@@ -14,4 +14,4 @@
 | 2026-12-04 | 데모 페이지 초안 (모델 선택, 영상 업로드 판정, 실시간 웹캠 판정) | 정민수 | [이슈 #18](https://github.com/leedongkyu0908-ai/FaceCheck/issues/18) |
 | 2026-12-05 | 데모 추론·화면 (학습과 같은 크롭, 기준점 중앙 가로 막대, 10프레임 평균), 데모용 최종 모델 학습 | 이동규 | [이슈 #19](https://github.com/leedongkyu0908-ai/FaceCheck/issues/19) |
 | 2026-12-06 | 얼굴 크기 지름길 대응 (크기 증강 실험 OOF ACER 0.175, 너무 가까움 안내, 가까이 진짜 보강 촬영 모드) | 이동규 | [이슈 #20](https://github.com/leedongkyu0908-ai/FaceCheck/issues/20) |
-| 2026-12-07 | Grad-CAM 판단 근거 (데모 오버레이, 평균 히트맵 분석), README 결과·팀원·한계, Composition.md, 최종 발표 자료 | 정민수 | [이슈 #21](https://github.com/leedongkyu0908-ai/FaceCheck/issues/21) |
+| 2026-12-07 | Grad-CAM 판단 근거 (데모 오버레이, 평균 히트맵 분석), README 결과·팀원·한계, Composition.md, 최종 발표 자료 | 정민수 | [이슈 #23](https://github.com/leedongkyu0908-ai/FaceCheck/issues/23) |
