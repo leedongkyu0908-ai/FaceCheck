@@ -2,7 +2,8 @@
 
 - 모델: models/demo_mobilenet_v3.pt (scripts/train_final.py 출력). 환경변수 FACECHECK_DEMO_MODEL로 바꿀 수 있다.
 - 입력 처리는 학습과 같다 (facecheck.infer: YuNet → 크롭 → JPEG 95 → 정규화).
-- 판정: 실시간은 최근 10프레임 평균, 영상은 샘플 프레임 전체 평균. 점수 ≥ 기준점이면 SPOOF.
+- 판정: 실시간은 얼굴이 잡히면 4초 측정해 점수 중앙값, 영상은 샘플 프레임 전체 평균. 점수 ≥ 기준점이면 SPOOF.
+- 판단 근거: Grad-CAM 히트맵 (facecheck.gradcam). 빨간 곳일수록 판정에 크게 작용한 부분.
 - 영상·프레임은 저장하지 않는다 (업로드 영상은 임시 파일로 분석 후 바로 삭제).
 """
 
@@ -21,11 +22,14 @@ import streamlit as st
 
 from facecheck.collect import CollectorSettings, load_collector, settings_path
 from facecheck.face import REPO_ROOT, FaceDetector
+from facecheck.gradcam import overlay
 from facecheck.infer import (TOO_CLOSE_RATIO, TimedCheck, analyze_video, load_demo_model, prepare_crop,
                              verdict)
 from facecheck.recorder import CameraError, open_camera
 from ui import bar_html
 
+CAM_EVERY = 3  # 실시간 Grad-CAM은 측정 중 3프레임마다 (역전파가 추론보다 느려서)
+CAM_HELP = "빨간 곳일수록 판정에 크게 작용한 부분입니다. 테두리·배경이 아니라 얼굴 안쪽이 빨가면 얼굴 질감을 보고 판정한 것입니다."
 VERDICT_TEXT = {"real": "REAL · 통과", "spoof": "SPOOF · 차단"}
 BOX_BGR = {"idle": (150, 150, 150), "measuring": (254, 98, 15)}  # 대기 회색 / 측정 중 Carbon blue
 CHECK_SECONDS = 4.0  # 페이스 ID처럼 몇 초 모아서 한 번 판정
@@ -92,13 +96,14 @@ def render_result(slot, res, threshold: float) -> None:
                    f"기준점 {threshold:.3f} · SPOOF 쪽 프레임 {res['spoof_frac'] * 100:.0f}%")
 
 
-def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> None:
+def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot, cam_slot=None) -> None:
     """웹캠을 읽다가 얼굴이 잡히면 페이스 ID처럼 CHECK_SECONDS초 측정해 한 번 판정한다.
 
     판정은 얼굴이 화면을 벗어날 때까지 유지하고, 다시 들어오거나 '다시 측정'을 누르면 새로 측정한다
     (버튼을 누르면 스크립트가 다시 실행되며 측정 상태가 처음부터 시작된다).
     카메라는 다시 실행돼도 닫지 않고 session_state에 둔다. 매번 닫았다 열면 OpenCV 해제가 실패하며 서버가 죽었다.
     토글을 끄면 release_camera()로 놓는다.
+    cam_slot이 있으면 측정 중 CAM_EVERY 프레임마다 얼굴 크롭 위에 Grad-CAM 히트맵을 그린다.
     """
     try:
         det = get_detector()
@@ -134,7 +139,12 @@ def run_webcam(model, settings: CollectorSettings, frame_slot, score_slot) -> No
                 check = TimedCheck(CHECK_SECONDS, CHECK_MIN_FRAMES)
                 check.start(now)
             if check is not None:  # 측정 중일 때만 모델을 돌린다
-                check.add(float(model.score([prepare_crop(frame, f, model.crop_scale)])[0]))
+                crop = prepare_crop(frame, f, model.crop_scale)
+                p_now = float(model.score([crop])[0])
+                check.add(p_now)
+                if cam_slot is not None and len(check.scores) % CAM_EVERY == 0:
+                    cam_slot.image(overlay(crop, model.explain(crop, p_now)), width=240,
+                                   caption=f"판단 근거 (Grad-CAM) · {VERDICT_TEXT[verdict(p_now, model.threshold)]} 쪽")
             color = BOX_BGR["measuring"] if check is not None else BOX_BGR["idle"]
             cv2.rectangle(frame, (int(f.x), int(f.y)), (int(f.x + f.w), int(f.y + f.h)), color, 3)
             cv2.putText(frame, f"{pct:.0f}%", (int(f.x), max(int(f.y) - 10, 30)),
@@ -177,22 +187,24 @@ def webcam_tab(model):
         score_slot = st.empty()
         st.caption(f"얼굴이 잡히면 {CHECK_SECONDS:.0f}초 동안 측정해 점수 중앙값으로 한 번 판정합니다. "
                    "'다시 측정'을 누르거나 화면 밖으로 잠깐 나갔다 오면 새로 측정합니다. 얼굴 하나만 화면에 나오게 해 주세요.")
+        cam_on = st.toggle("판단 근거(Grad-CAM) 보기", key="cam_on", help=CAM_HELP)
+        cam_slot = st.empty() if cam_on else None
     with left:
         frame_slot = st.empty()
         if not on:
             frame_slot.markdown('<div class="fc-preview-empty">웹캠 켜기를 누르면 판정을 시작합니다</div>',
                                 unsafe_allow_html=True)
-    return (frame_slot, score_slot) if on else None
+    return (frame_slot, score_slot, cam_slot) if on else None
 
 
-def _analyze_upload(up, det, model) -> pd.DataFrame | None:
-    """업로드 영상을 임시 파일로 분석하고 바로 지운다 (영상은 남기지 않는다)."""
+def _analyze_upload(up, det, model, crops: dict) -> pd.DataFrame | None:
+    """업로드 영상을 임시 파일로 분석하고 바로 지운다 (영상은 남기지 않는다). crops에 얼굴 크롭을 모은다."""
     fd, tmp = tempfile.mkstemp(suffix=Path(up.name).suffix)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(up.getbuffer())
         with st.spinner("분석 중…"):
-            return analyze_video(Path(tmp), det, model)
+            return analyze_video(Path(tmp), det, model, crops=crops)
     except ValueError as e:
         st.error(str(e))
         return None
@@ -216,10 +228,12 @@ def upload_tab(model) -> None:
     # 같은 파일이면 다시 분석하지 않는다 (다른 위젯을 눌러 다시 실행될 때마다 수 초씩 걸리지 않게)
     key = (up.file_id, model.threshold)
     if st.session_state.get("upload_key") != key:
-        df = _analyze_upload(up, det, model)
+        crops: dict = {}
+        df = _analyze_upload(up, det, model, crops)
         if df is None:
             return
         st.session_state["upload_key"], st.session_state["upload_df"] = key, df
+        st.session_state["upload_crops"] = crops  # 화면 표시용 (메모리에만, 파일로 남기지 않음)
     df = st.session_state["upload_df"]
     if df.empty:
         st.error("영상에서 프레임을 읽지 못했습니다. 파일이 손상됐거나 지원하지 않는 코덱일 수 있습니다.")
@@ -246,6 +260,25 @@ def upload_tab(model) -> None:
         rule = alt.Chart(pd.DataFrame({"y": [model.threshold]})).mark_rule(strokeDash=[4, 4]).encode(y="y:Q")
         st.altair_chart(line + rule, width="stretch")
         st.caption("점선 = 기준점. 점선보다 위면 SPOOF 쪽입니다.")
+    cam_section(valid, st.session_state.get("upload_crops", {}), model)
+
+
+def cam_section(valid: pd.DataFrame, crops: dict, model) -> None:
+    """점수가 가장 높은·중간·가장 낮은 프레임의 Grad-CAM (판단 근거)."""
+    if not crops:
+        return
+    order = valid.sort_values("p_spoof")
+    picks = list(dict.fromkeys([order.index[-1], order.index[len(order) // 2], order.index[0]]))
+    st.subheader("판단 근거 (Grad-CAM)")
+    st.caption(CAM_HELP)
+    for col, (label, i) in zip(st.columns(3), zip(["점수 가장 높음", "중간", "점수 가장 낮음"], picks)):
+        if i not in crops:
+            continue
+        p = float(valid.loc[i, "p_spoof"])
+        with col:
+            st.image(overlay(crops[i], model.explain(crops[i], p)), width="stretch",
+                     caption=f"{label} · {valid.loc[i, 'time_sec']:.1f}초 · 점수 {p:.3f} → "
+                             f"{VERDICT_TEXT[verdict(p, model.threshold)]}")
 
 
 st.title("데모")

@@ -20,6 +20,7 @@ from torch import nn
 
 from facecheck.data import build_transforms
 from facecheck.face import FaceBox, crop_face
+from facecheck.gradcam import grad_cam
 from facecheck.models import build_model
 from facecheck.preprocess import FrameSampler
 
@@ -143,6 +144,11 @@ class DemoModel:
         x = torch.stack([self.transform(c) for c in crops])
         return torch.sigmoid(self.model(x).squeeze(1)).numpy()
 
+    def explain(self, crop: Image.Image, p_spoof: float) -> np.ndarray:
+        """판정 쪽 근거 Grad-CAM [H,W] (0~1). SPOOF 판정이면 spoof 근거, REAL 판정이면 real 근거."""
+        sign = 1.0 if verdict(p_spoof, self.threshold) == "spoof" else -1.0
+        return grad_cam(self.model, self.transform(crop).unsqueeze(0), sign)[0]
+
 
 def load_demo_model(path: Path) -> DemoModel:
     """scripts/train_final.py 가 저장한 체크포인트를 읽는다."""
@@ -160,10 +166,12 @@ def load_demo_model(path: Path) -> DemoModel:
                      float(ckpt["crop_scale"]), list(ckpt.get("people", [])))
 
 
-def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> pd.DataFrame:
+def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5,
+                  crops: dict[int, Image.Image] | None = None) -> pd.DataFrame:
     """영상에서 초당 fps장을 뽑아 프레임별 spoof 점수를 낸다. 얼굴이 없으면 p_spoof는 NaN.
 
     face_ratio = 얼굴 너비 / 화면 너비 (너무 가까운 프레임 안내용, TOO_CLOSE_RATIO 참고)
+    crops: dict를 넘기면 {결과 행 번호: 얼굴 크롭}을 채운다 (Grad-CAM 표시용, 파일로 저장하지 않음).
     """
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
@@ -182,7 +190,10 @@ def analyze_video(path: Path, detector, model: DemoModel, fps: float = 2.5) -> p
             if not ok:
                 continue
             faces = detector.detect(frame)
-            p = float(model.score([prepare_crop(frame, faces[0], model.crop_scale)])[0]) if faces else float("nan")
+            crop = prepare_crop(frame, faces[0], model.crop_scale) if faces else None
+            p = float(model.score([crop])[0]) if crop is not None else float("nan")
+            if crop is not None and crops is not None:
+                crops[len(rows)] = crop
             ratio = faces[0].w / frame.shape[1] if faces else float("nan")
             rows.append({"time_sec": idx / vfps, "p_spoof": p, "n_faces": len(faces), "face_ratio": ratio})
     finally:
