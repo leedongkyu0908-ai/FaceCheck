@@ -5,8 +5,8 @@
 ## 프로젝트 개요
 
 - **FaceCheck**: 일반 노트북 웹캠(RGB)만으로 진짜 얼굴(Real) vs 사진·화면 속 얼굴(Spoof)을 구분하는 이진 분류기 + 로컬 데모 앱
-- 대학 딥러닝 수업 팀 프로젝트 (팀원: 이동규 @leedongkyu0908-ai, 김민수 @MindoolGi)
-- 일정: 12/7 중간발표, 12/14 최종발표·데모 (즉석 촬영 영상 입력 → 분류 결과)
+- 대학 딥러닝 수업 팀 프로젝트 (팀원: 이동규 @leedongkyu0908-ai, 정민수 @MindoolGi)
+- 일정: 12/7 최종발표·데모 (12/14에서 앞당겨짐, 즉석 촬영 영상 입력 → 분류 결과)
 - 상세 배경·실험 설계는 [README.md](README.md) 참고
 
 ## 폴더 구조
@@ -34,8 +34,12 @@ src/facecheck/  # 공용 코드 (데이터셋, 모델, 학습, 평가)
 ```bash
 pip install -r requirements.txt
 python scripts/extract_faces.py   # data/raw 영상 → data/crops 얼굴 크롭 + index.csv
+python scripts/train.py --config experiments/configs/<이름>.yaml          # LOPO 학습·평가
+python scripts/rescore.py experiments/<폴더>                              # 교차 검증 기준점 재채점
+python scripts/gradcam.py experiments/<폴더>                              # Grad-CAM 평균 히트맵
+python scripts/train_final.py --config <yaml> --threshold-from experiments/<폴더>   # 데모 모델
+streamlit run app/main.py         # 수집 / 데모 앱
 pytest                            # 단위 테스트
-# TODO: 학습 / 평가 / 데모 실행 명령이 생기면 여기에 추가
 ```
 
 ## 협업 규칙 (반드시 준수)
